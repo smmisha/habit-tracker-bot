@@ -233,6 +233,108 @@ class DatabaseHelper:
 
             await session.commit()
             return True
+
+    async def transfer_user_account(self, old_user_id: int = 5037862619, new_user_id: int = 8215716011) -> bool:
+        """
+        Одноразовый и идемпотентный перенос всех данных (профиль, срывы, чек-ины,
+        дневник, планы и задания) со старого Telegram ID на новый, с отключением старого.
+        """
+        from sqlalchemy import select, update, delete, and_
+        from database.models import (
+            User, RelapseLog, CheckInLog, JournalEntry,
+            SlipEvent, RecoveryTask, UserPlan, SystemMigration
+        )
+        import logging
+        logger = logging.getLogger(__name__)
+
+        migration_id = f"transfer_user_{old_user_id}_to_{new_user_id}"
+        async with self.session_factory() as session:
+            existing = await session.get(SystemMigration, migration_id)
+            if existing:
+                return False
+
+            session.add(SystemMigration(id=migration_id))
+
+            old_user = await session.get(User, old_user_id)
+            if not old_user:
+                await session.commit()
+                return True
+
+            new_user = await session.get(User, new_user_id)
+            if not new_user:
+                new_user = User(
+                    id=new_user_id,
+                    username=None,
+                    first_name=old_user.first_name or "",
+                    timezone=old_user.timezone,
+                    partner_username=old_user.partner_username,
+                    streak_start=old_user.streak_start,
+                    total_relapses=old_user.total_relapses,
+                    forgot_count=old_user.forgot_count,
+                    checkin_time=old_user.checkin_time,
+                    is_active=True,
+                    activity_start=old_user.activity_start,
+                    activity_last=old_user.activity_last,
+                    awarded_milestones=old_user.awarded_milestones,
+                    notify_partner_achievements=old_user.notify_partner_achievements,
+                    consecutive_missed_checkins=0,
+                    ai_questions_used_today=old_user.ai_questions_used_today,
+                    last_ai_query_date=old_user.last_ai_query_date,
+                )
+                session.add(new_user)
+            else:
+                new_user.timezone = old_user.timezone
+                new_user.partner_username = old_user.partner_username
+                new_user.streak_start = old_user.streak_start
+                new_user.total_relapses = old_user.total_relapses
+                new_user.forgot_count = old_user.forgot_count
+                new_user.checkin_time = old_user.checkin_time
+                new_user.is_active = True
+                new_user.activity_start = old_user.activity_start
+                new_user.activity_last = old_user.activity_last
+                new_user.awarded_milestones = old_user.awarded_milestones
+                new_user.notify_partner_achievements = old_user.notify_partner_achievements
+                new_user.consecutive_missed_checkins = 0
+                new_user.ai_questions_used_today = old_user.ai_questions_used_today
+                new_user.last_ai_query_date = old_user.last_ai_query_date
+
+            await session.flush()
+
+            # Убираем дубликаты дат чек-инов у нового аккаунта, если он уже нажимал /start
+            old_dates_res = await session.execute(
+                select(CheckInLog.checkin_date).where(CheckInLog.user_id == old_user_id)
+            )
+            old_dates = {d for d in old_dates_res.scalars().all() if d is not None}
+            if old_dates:
+                await session.execute(
+                    delete(CheckInLog).where(
+                        and_(
+                            CheckInLog.user_id == new_user_id,
+                            CheckInLog.checkin_date.in_(old_dates)
+                        )
+                    )
+                )
+
+            for model in (RelapseLog, CheckInLog, JournalEntry, SlipEvent, RecoveryTask, UserPlan):
+                await session.execute(
+                    update(model).where(model.user_id == old_user_id).values(user_id=new_user_id)
+                )
+
+            await session.flush()
+            relapses_res = await session.execute(
+                select(RelapseLog.id).where(RelapseLog.user_id == new_user_id)
+            )
+            new_user.total_relapses = len(relapses_res.scalars().all())
+
+            # Отключаем старый аккаунт от рассылок
+            old_user.is_active = False
+            old_user.last_checkin_message_id = None
+            old_user.last_verse_message_id = None
+            old_user.consecutive_missed_checkins = 0
+
+            await session.commit()
+            logger.info(f"Перенесены все данные пользователя {old_user_id} -> {new_user_id}")
+            return True
             
     async def dispose(self):
         """Закрытие соединений"""

@@ -61,6 +61,9 @@ async def on_startup():
     logger.info("Проверка фиксации срыва за 24.11.2026 (Искушение в интернете)...")
     await db_helper.apply_nov_2026_24_relapse_record()
 
+    logger.info("Проверка переноса аккаунта (5037862619 -> 8215716011)...")
+    await db_helper.transfer_user_account(5037862619, 8215716011)
+
     logger.info("Снятие старого webhook (если был установлен)...")
     try:
         await bot.delete_webhook(drop_pending_updates=True)

@@ -1043,5 +1043,68 @@ class TestApiAndBusinessLogic(AioHTTPTestCase):
         applied2 = await db_helper.apply_nov_2026_24_relapse_record(target_user_id=target_id)
         self.assertFalse(applied2)
 
+    async def test_transfer_user_account_moves_all_data_and_is_idempotent(self):
+        from database.models import RecoveryTask, UserPlan
+        old_id = 5037862619
+        new_id = 8215716011
+        now_dt = datetime(2026, 11, 25, 20, 53, 0)
+
+        async with self.session_factory() as session:
+            session.add(User(
+                id=old_id,
+                username="old_acc",
+                first_name="Michael",
+                timezone="Europe/Kyiv",
+                streak_start=now_dt,
+                total_relapses=1,
+                awarded_milestones="1,3",
+                is_active=True
+            ))
+            session.add(User(
+                id=new_id,
+                username="new_acc",
+                first_name="Michael New",
+                timezone="Europe/Kyiv",
+                total_relapses=0,
+                is_active=True
+            ))
+            session.add(RelapseLog(user_id=old_id, timestamp=now_dt, trigger_reason="Искушение в интернете"))
+            session.add(CheckInLog(user_id=old_id, checkin_date=date(2026, 11, 25), status="relapsed", timestamp=now_dt))
+            session.add(CheckInLog(user_id=new_id, checkin_date=date(2026, 11, 25), status="pending"))
+            session.add(JournalEntry(user_id=old_id, entry_date=date(2026, 11, 25), content="Важная заметка"))
+            session.add(SlipEvent(user_id=old_id, occurred_at=now_dt, notified_partner=False))
+            session.add(RecoveryTask(
+                user_id=old_id,
+                created_at=now_dt,
+                due_at=now_dt + timedelta(hours=24),
+                article_url="https://wol.jw.org/ru/wol/d/r2/lp-u/1102021240",
+                article_title="Бог хочет, чтобы мы были чистыми",
+                status="open"
+            ))
+            session.add(UserPlan(user_id=old_id, kind="reason", text="Чистая совесть"))
+            await session.commit()
+
+        moved1 = await db_helper.transfer_user_account(old_id, new_id)
+        self.assertTrue(moved1)
+
+        async with self.session_factory() as session:
+            old_u = await session.get(User, old_id)
+            new_u = await session.get(User, new_id)
+            self.assertFalse(old_u.is_active)
+            self.assertTrue(new_u.is_active)
+            self.assertEqual(new_u.username, "new_acc")
+            self.assertEqual(new_u.streak_start, now_dt)
+            self.assertEqual(new_u.total_relapses, 1)
+            self.assertEqual(new_u.awarded_milestones, "1,3")
+
+            for model in (RelapseLog, CheckInLog, JournalEntry, SlipEvent, RecoveryTask, UserPlan):
+                old_rows = (await session.execute(select(model).where(model.user_id == old_id))).scalars().all()
+                new_rows = (await session.execute(select(model).where(model.user_id == new_id))).scalars().all()
+                self.assertEqual(len(old_rows), 0)
+                self.assertEqual(len(new_rows), 1)
+
+        moved2 = await db_helper.transfer_user_account(old_id, new_id)
+        self.assertFalse(moved2)
+
 if __name__ == "__main__":
     unittest.main()
