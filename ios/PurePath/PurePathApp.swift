@@ -39,6 +39,7 @@ private struct RootContentView: View {
             // На экране перехвата скрываем кнопку настроек, чтобы не давать лёгкого выхода
             if !appState.isInterceptActive {
                 Button {
+                    HapticFeedback.trigger(kind: "impact", style: "light")
                     appState.isShowingSetup = true
                 } label: {
                     Image(systemName: appState.appToken.isEmpty ? "exclamationmark.shield.fill" : "slider.horizontal.3")

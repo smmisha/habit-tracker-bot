@@ -269,7 +269,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261201-1")
+    raise web.HTTPFound("/webapp/index.html?v=20261201-2")
 
 async def handle_api_stats(request):
     """API получения статистики пользователя для WebApp"""

@@ -11,11 +11,17 @@ if (tg) {
     }
 }
 
-// Функции тактильного виброотклика (Haptic Feedback)
+// Функции тактильного виброотклика (Haptic Feedback: Telegram или нативный мост PurePath)
+function hasTelegramHaptic() {
+    return Boolean(tg && tg.initData && tg.HapticFeedback);
+}
+
 function hapticImpact(style = 'light') {
     try {
-        if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.impactOccurred === 'function') {
+        if (hasTelegramHaptic() && typeof tg.HapticFeedback.impactOccurred === 'function') {
             tg.HapticFeedback.impactOccurred(style);
+        } else if (window.__PUREPATH_NATIVE__ || window.webkit?.messageHandlers?.purepath) {
+            notifyNative({ type: 'haptic', kind: 'impact', style });
         }
     } catch (e) {
         console.debug('Haptic impact error:', e);
@@ -24,8 +30,10 @@ function hapticImpact(style = 'light') {
 
 function hapticSelection() {
     try {
-        if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.selectionChanged === 'function') {
+        if (hasTelegramHaptic() && typeof tg.HapticFeedback.selectionChanged === 'function') {
             tg.HapticFeedback.selectionChanged();
+        } else if (window.__PUREPATH_NATIVE__ || window.webkit?.messageHandlers?.purepath) {
+            notifyNative({ type: 'haptic', kind: 'selection' });
         }
     } catch (e) {
         console.debug('Haptic selection error:', e);
@@ -34,8 +42,10 @@ function hapticSelection() {
 
 function hapticNotification(type = 'success') {
     try {
-        if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.notificationOccurred === 'function') {
+        if (hasTelegramHaptic() && typeof tg.HapticFeedback.notificationOccurred === 'function') {
             tg.HapticFeedback.notificationOccurred(type);
+        } else if (window.__PUREPATH_NATIVE__ || window.webkit?.messageHandlers?.purepath) {
+            notifyNative({ type: 'haptic', kind: 'notification', style: type });
         }
     } catch (e) {
         console.debug('Haptic notification error:', e);

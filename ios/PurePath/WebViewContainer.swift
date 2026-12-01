@@ -136,9 +136,12 @@ struct WebViewContainer: UIViewRepresentable {
                     appState.isShowingSetup = true
                 case "interceptChoice":
                     if let choice = dict["choice"] as? String, choice == "god" {
-                        let generator = UINotificationFeedbackGenerator()
-                        generator.notificationOccurred(.success)
+                        HapticFeedback.trigger(kind: "notification", style: "success")
                     }
+                case "haptic":
+                    let kind = (dict["kind"] as? String) ?? "impact"
+                    let style = (dict["style"] as? String) ?? "light"
+                    HapticFeedback.trigger(kind: kind, style: style)
                 default:
                     break
                 }

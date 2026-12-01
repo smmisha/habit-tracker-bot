@@ -505,7 +505,31 @@
   const btnCloseManifest = document.getElementById('btn-close-manifest');
   const btnSkipRestart = document.getElementById('btn-skip-restart');
 
+  function triggerHaptic(kind = 'impact', style = 'light') {
+    try {
+      if (tg && tg.initData && tg.HapticFeedback) {
+        if (kind === 'selection') tg.HapticFeedback.selectionChanged?.();
+        else if (kind === 'notification') tg.HapticFeedback.notificationOccurred?.(style);
+        else tg.HapticFeedback.impactOccurred?.(style);
+      } else {
+        window.webkit?.messageHandlers?.purepath?.postMessage({ type: 'haptic', kind, style });
+      }
+    } catch (e) {}
+  }
+
+  function getStoredAppToken() {
+    if (typeof window.__PUREPATH_TOKEN__ === 'string' && window.__PUREPATH_TOKEN__.trim()) {
+      return window.__PUREPATH_TOKEN__.trim();
+    }
+    try {
+      return (localStorage.getItem('purepath_app_token') || '').trim();
+    } catch (e) {
+      return '';
+    }
+  }
+
   function closePage() {
+    triggerHaptic('impact', 'light');
     // Открыто из приложения: возвращаемся на дашборд, а не закрываем всё приложение
     if (urlParams.get('from') === 'app' && window.history.length > 1) {
       window.history.back();
@@ -570,10 +594,11 @@
     // Отправка подтверждения на сервер
     btnConfirm.addEventListener('click', function() {
         if (this.classList.contains('disabled')) return;
-        
-        // Сервер принимает только подписанный Telegram initData
-        if (!tg?.initData) {
-            alert("Ошибка: не удалось подтвердить ваш Telegram-аккаунт. Пожалуйста, откройте страницу через официального бота.");
+        triggerHaptic('impact', 'medium');
+
+        const appToken = getStoredAppToken();
+        if (!tg?.initData && !appToken) {
+            alert("Ошибка: не удалось подтвердить ваш аккаунт. Откройте страницу из бота или подключите PurePath.");
             return;
         }
 
@@ -581,9 +606,16 @@
         btnConfirm.setAttribute('disabled', 'true');
         btnConfirm.innerHTML = '⌛ Возобновление соглашения...';
 
+        const headers = { 'Content-Type': 'application/json' };
+        if (tg?.initData) {
+            headers['X-Telegram-Init-Data'] = tg.initData;
+        } else {
+            headers['X-App-Token'] = appToken;
+        }
+
         fetch('/api/accept_covenant', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+            headers,
             body: JSON.stringify({ mode: 'restart' })
         })
         .then(response => response.json())

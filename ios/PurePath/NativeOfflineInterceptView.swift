@@ -41,6 +41,7 @@ struct NativeOfflineInterceptView: View {
 
                     VStack(spacing: 12) {
                         Button {
+                            HapticFeedback.trigger(kind: "notification", style: "success")
                             stage = .choseGod
                         } label: {
                             Text("🙏 Я поклоняюсь Богу")
@@ -52,6 +53,7 @@ struct NativeOfflineInterceptView: View {
                         }
 
                         Button {
+                            HapticFeedback.trigger(kind: "notification", style: "warning")
                             stage = .satanWarning
                         } label: {
                             Text("⚠️ Я поклоняюсь Сатане")
@@ -98,6 +100,7 @@ struct NativeOfflineInterceptView: View {
                             .foregroundStyle(.white.opacity(0.85))
 
                         Button {
+                            HapticFeedback.trigger(kind: "notification", style: "success")
                             stage = .sosCards
                         } label: {
                             Text("✋ Остановиться сейчас (3 шага SOS)")
