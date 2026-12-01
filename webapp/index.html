@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Стили -->
-    <link rel="stylesheet" href="style.css?v=20261201-10">
+    <link rel="stylesheet" href="style.css?v=20261202-1">
     <!-- Telegram WebApp JS SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Chart.js для графиков -->
@@ -545,14 +545,14 @@
                     <div id="intercept-purpose-app-picker" class="intercept-app-picker">
                         <span class="intercept-app-picker-label">↩️ Назад в приложение:</span>
                         <div class="intercept-app-grid">
-                            <a href="tg://resolve" target="_blank" rel="noopener" class="intercept-app-chip">Telegram</a>
-                            <a href="https://www.instagram.com/" target="_blank" rel="noopener" class="intercept-app-chip">Instagram</a>
-                            <a href="https://www.tiktok.com/" target="_blank" rel="noopener" class="intercept-app-chip">TikTok</a>
-                            <a href="https://www.youtube.com/" target="_blank" rel="noopener" class="intercept-app-chip">YouTube</a>
-                            <a href="https://x.com/" target="_blank" rel="noopener" class="intercept-app-chip">X</a>
-                            <a href="https://www.threads.net/" target="_blank" rel="noopener" class="intercept-app-chip">Threads</a>
-                            <a href="https://apps.apple.com/" target="_blank" rel="noopener" class="intercept-app-chip">App Store</a>
-                            <a href="https://duckduckgo.com/" target="_blank" rel="noopener" class="intercept-app-chip">DuckDuckGo</a>
+                            <a href="tg://resolve" data-native-url="tg://resolve" target="_blank" rel="noopener" class="intercept-app-chip">Telegram</a>
+                            <a href="https://www.instagram.com/" data-native-url="instagram://app" target="_blank" rel="noopener" class="intercept-app-chip">Instagram</a>
+                            <a href="https://www.tiktok.com/" data-native-url="snssdk1233://" target="_blank" rel="noopener" class="intercept-app-chip">TikTok</a>
+                            <a href="https://www.youtube.com/" data-native-url="youtube://" target="_blank" rel="noopener" class="intercept-app-chip">YouTube</a>
+                            <a href="https://x.com/" data-native-url="twitter://" target="_blank" rel="noopener" class="intercept-app-chip">X</a>
+                            <a href="https://www.threads.net/" data-native-url="barcelona://" target="_blank" rel="noopener" class="intercept-app-chip">Threads</a>
+                            <a href="https://apps.apple.com/" data-native-url="itms-apps://itunes.apple.com/" target="_blank" rel="noopener" class="intercept-app-chip">App Store</a>
+                            <a href="https://duckduckgo.com/" data-native-url="duckduckgo://" target="_blank" rel="noopener" class="intercept-app-chip">DuckDuckGo</a>
                             <a href="https://www.google.com/" target="_blank" rel="noopener" class="intercept-app-chip">Safari</a>
                         </div>
                     </div>
@@ -599,6 +599,6 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Логика работы приложения -->
-    <script src="js/app.js?v=20261201-10"></script>
+    <script src="js/app.js?v=20261202-1"></script>
 </body>
 </html>

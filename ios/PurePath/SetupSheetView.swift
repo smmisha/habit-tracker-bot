@@ -10,7 +10,15 @@ struct SetupSheetView: View {
     @State private var serverDraft: String = ""
     @State private var copiedInterceptURL: Bool = false
 
-    private let adguardFamilyGuideURL = URL(string: "https://adguard-dns.io/ru/public-dns.html")!
+    private var adguardProfileURL: URL {
+        URL(string: "\(appState.normalizedServerURL(appState.serverURLString))/dns/adguard-family.mobileconfig")
+            ?? URL(string: "\(AppState.defaultServerURL)/dns/adguard-family.mobileconfig")!
+    }
+
+    private var shortcutInstallURL: URL {
+        URL(string: "\(appState.normalizedServerURL(appState.serverURLString))/shortcut/purepath.shortcut")
+            ?? URL(string: "\(AppState.defaultServerURL)/shortcut/purepath.shortcut")!
+    }
 
     var body: some View {
         NavigationStack {
@@ -37,8 +45,13 @@ struct SetupSheetView: View {
                     .fontWeight(.semibold)
                 }
 
-                Section("1. Авто-перехват соцсетей (Команды iOS)") {
-                    Text("Открой встроенные «Команды» → Автоматизация → + → Приложение → выбери TikTok, Instagram, X, браузеры → «Открыто» и «Запуск немедленно» → действие «Открыть URL»:")
+                Section("1. Авто-перехват (Команды iOS)") {
+                    Button("⚡ Установить готовую Команду iOS") {
+                        HapticFeedback.trigger(kind: "impact", style: "light")
+                        openURL(shortcutInstallURL)
+                    }
+
+                    Text("Открой встроенные «Команды» → Автоматизация → + → Приложение → выбери TikTok, Instagram, X, Telegram → «Открыто» и «Запуск немедленно» → действие «Запустить команду: PurePath Перехват». Резервная ссылка:")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
@@ -62,16 +75,16 @@ struct SetupSheetView: View {
                 }
 
                 Section("2. Блокировка 18+ во всех браузерах (DNS)") {
-                    Text("Поставь бесплатный профиль AdGuard DNS (Семейный сервер) — он блокирует 18+ сайты и включает безопасный поиск сразу в Safari, Chrome, Telegram и других приложениях:")
+                    Text("Бесплатный профиль AdGuard Family DNS блокирует 18+ сайты и включает безопасный поиск сразу в Safari, Chrome, Telegram и других приложениях:")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
-                    Button("Открыть страницу AdGuard DNS (Family)") {
+                    Button("🌐 Установить бесплатный DNS-фильтр 18+") {
                         HapticFeedback.trigger(kind: "impact", style: "light")
-                        openURL(adguardFamilyGuideURL)
+                        openURL(adguardProfileURL)
                     }
 
-                    Text("На странице выбери: Способ 2 → Семейный сервер → Скачать профиль. Затем открой Настройки → Профиль загружен → Установить.")
+                    Text("Нажми «Разрешить», затем открой Настройки → Профиль загружен → Установить.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -88,6 +88,7 @@ struct WebViewContainer: UIViewRepresentable {
         let encodedToken = jsStringLiteral(token)
         let source = """
         window.__PUREPATH_NATIVE__ = true;
+        window.__PUREPATH_NATIVE_BUILD__ = 2;
         window.__PUREPATH_TOKEN__ = \(encodedToken);
         """
         return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
@@ -142,6 +143,21 @@ struct WebViewContainer: UIViewRepresentable {
                     let kind = (dict["kind"] as? String) ?? "impact"
                     let style = (dict["style"] as? String) ?? "light"
                     HapticFeedback.trigger(kind: kind, style: style)
+                case "openApp":
+                    let primaryRaw = (dict["url"] as? String) ?? ""
+                    let fallbackRaw = (dict["fallbackUrl"] as? String) ?? ""
+                    let fallbackURL = URL(string: fallbackRaw)
+                    if let primaryURL = URL(string: primaryRaw) {
+                        UIApplication.shared.open(primaryURL, options: [:]) { success in
+                            if !success, let fallbackURL {
+                                DispatchQueue.main.async {
+                                    UIApplication.shared.open(fallbackURL)
+                                }
+                            }
+                        }
+                    } else if let fallbackURL {
+                        UIApplication.shared.open(fallbackURL)
+                    }
                 default:
                     break
                 }
@@ -190,7 +206,11 @@ struct WebViewContainer: UIViewRepresentable {
                 return
             }
 
-            if let scheme = url.scheme?.lowercased(), scheme == "tg" || scheme == "purepath" {
+            let nativeSchemes: Set<String> = [
+                "tg", "snssdk1233", "tiktok", "instagram", "youtube", "vnd.youtube",
+                "twitter", "barcelona", "reddit", "duckduckgo", "itms-apps", "shortcuts"
+            ]
+            if let scheme = url.scheme?.lowercased(), scheme == "purepath" || nativeSchemes.contains(scheme) {
                 if scheme == "purepath" {
                     Task { @MainActor in
                         appState.handleIncomingURL(url)

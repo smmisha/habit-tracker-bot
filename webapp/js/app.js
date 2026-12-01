@@ -1838,14 +1838,18 @@ document.getElementById('btn-intercept-purpose-submit')?.addEventListener('click
     const launchBtn = document.getElementById('btn-intercept-launch-app');
     const pickerEl = document.getElementById('intercept-purpose-app-picker');
     if (launchBtn) {
-        if (data.launch_url) {
-            launchBtn.href = data.launch_url;
+        if (data.launch_url || data.native_url) {
+            launchBtn.href = data.launch_url || data.native_url;
+            launchBtn.dataset.nativeUrl = data.native_url || '';
+            launchBtn.dataset.fallbackUrl = data.launch_url || '';
             launchBtn.textContent = currentInterceptApp
                 ? `↩️ Назад в ${currentInterceptApp}`
                 : '↩️ Назад в приложение';
             launchBtn.classList.remove('hidden');
             pickerEl?.classList.add('hidden');
         } else {
+            launchBtn.dataset.nativeUrl = '';
+            launchBtn.dataset.fallbackUrl = '';
             launchBtn.classList.add('hidden');
             pickerEl?.classList.remove('hidden');
         }
@@ -1857,13 +1861,29 @@ document.getElementById('btn-intercept-purpose-submit')?.addEventListener('click
     loadAllData().catch(() => {});
 });
 
-document.getElementById('btn-intercept-launch-app')?.addEventListener('click', () => {
+function handleAppReturnTap(e, el) {
+    const nativeUrl = el?.dataset?.nativeUrl || '';
+    const fallbackUrl = el?.dataset?.fallbackUrl || el?.getAttribute('href') || '';
+    if (
+        Number(window.__PUREPATH_NATIVE_BUILD__ || 0) >= 2 &&
+        nativeUrl &&
+        window.webkit &&
+        window.webkit.messageHandlers &&
+        window.webkit.messageHandlers.purepath
+    ) {
+        e.preventDefault();
+        notifyNative({ type: 'openApp', url: nativeUrl, fallbackUrl });
+    }
     setTimeout(() => closeIntercept(), 250);
+}
+
+document.getElementById('btn-intercept-launch-app')?.addEventListener('click', (e) => {
+    handleAppReturnTap(e, e.currentTarget);
 });
 
 document.querySelectorAll('.intercept-app-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-        setTimeout(() => closeIntercept(), 250);
+    chip.addEventListener('click', (e) => {
+        handleAppReturnTap(e, e.currentTarget);
     });
 });
 

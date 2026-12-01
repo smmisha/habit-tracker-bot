@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261201-10")
+    raise web.HTTPFound("/webapp/index.html?v=20261202-1")
 
 
 ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -1017,6 +1017,24 @@ _APP_LAUNCH_URLS = {
     "safari": "https://www.google.com/",
 }
 
+_APP_NATIVE_SCHEMES = {
+    "instagram": "instagram://app",
+    "инстаграм": "instagram://app",
+    "tiktok": "snssdk1233://",
+    "тикток": "snssdk1233://",
+    "youtube": "youtube://",
+    "ютуб": "youtube://",
+    "telegram": "tg://resolve",
+    "tg": "tg://resolve",
+    "телеграм": "tg://resolve",
+    "x": "twitter://",
+    "twitter": "twitter://",
+    "reddit": "reddit://",
+    "threads": "barcelona://",
+    "appstore": "itms-apps://itunes.apple.com/",
+    "duckduckgo": "duckduckgo://",
+}
+
 _LAZY_REASON_TOKENS = {
     "просто", "хз", "незнаю", "скучно", "посмотреть", "зайти",
     "ничего", "проверить", "тест", "test", "idk", "bored", "just",
@@ -1050,14 +1068,22 @@ def _validate_purpose_reason(raw_reason: str) -> tuple[str | None, str | None]:
     return cleaned, None
 
 
-def _resolve_app_launch_url(source_app: str) -> str | None:
+def _lookup_app_url(source_app: str, mapping: dict[str, str]) -> str | None:
     key = _normalize_app_key(source_app)
-    if key in _APP_LAUNCH_URLS:
-        return _APP_LAUNCH_URLS[key]
-    for prefix, url in _APP_LAUNCH_URLS.items():
+    if key in mapping:
+        return mapping[key]
+    for prefix, url in mapping.items():
         if len(prefix) >= 4 and prefix in key:
             return url
     return None
+
+
+def _resolve_app_launch_url(source_app: str) -> str | None:
+    return _lookup_app_url(source_app, _APP_LAUNCH_URLS)
+
+
+def _resolve_app_native_url(source_app: str) -> str | None:
+    return _lookup_app_url(source_app, _APP_NATIVE_SCHEMES)
 
 
 async def handle_api_intercept_choice(request):
@@ -1120,6 +1146,7 @@ async def handle_api_intercept_choice(request):
             "allow_seconds": INTERCEPT_PASS_TTL_SECONDS,
             "pass_until": int(expires_at),
             "launch_url": _resolve_app_launch_url(source_app),
+            "native_url": _resolve_app_native_url(source_app),
             "message": "Пропуск на 5 минут открыт. Сделай конкретное дело и не уходи в ленту.",
             "plans": plans,
         })

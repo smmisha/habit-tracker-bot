@@ -44,7 +44,7 @@ struct NativeOfflineInterceptView: View {
                             HapticFeedback.trigger(kind: "notification", style: "success")
                             stage = .choseGod
                         } label: {
-                            Text("🙏 Я поклоняюсь Богу")
+                            Text("🙏 Я поклоняюсь Иегове")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)

@@ -213,12 +213,26 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertGreater(len(raw), 5000)
 
     async def test_resolve_app_launch_url_handles_app_store_and_exact_x(self):
-        from main import _resolve_app_launch_url
+        from main import _resolve_app_launch_url, _resolve_app_native_url
 
         self.assertEqual(_resolve_app_launch_url("App Store"), "https://apps.apple.com/")
         self.assertEqual(_resolve_app_launch_url("Telegram"), "tg://resolve")
         self.assertEqual(_resolve_app_launch_url("X"), "https://x.com/")
         self.assertIsNone(_resolve_app_launch_url("Firefox"))
+
+        self.assertEqual(_resolve_app_native_url("TikTok"), "snssdk1233://")
+        self.assertEqual(_resolve_app_native_url("Instagram"), "instagram://app")
+        self.assertEqual(_resolve_app_native_url("App Store"), "itms-apps://itunes.apple.com/")
+        self.assertIsNone(_resolve_app_native_url("Firefox"))
+
+        ios_root = Path(__file__).parent.parent / "ios" / "PurePath"
+        info_plist = plistlib.loads((ios_root / "Info.plist").read_bytes())
+        queries = set(info_plist["LSApplicationQueriesSchemes"])
+        for expected in ("tg", "snssdk1233", "instagram", "youtube", "twitter", "barcelona", "duckduckgo", "itms-apps"):
+            self.assertIn(expected, queries)
+        webview_src = (ios_root / "WebViewContainer.swift").read_text(encoding="utf-8")
+        self.assertIn('case "openApp":', webview_src)
+        self.assertIn("__PUREPATH_NATIVE_BUILD__ = 2", webview_src)
 
     async def test_intercept_purpose_requires_reason_logs_journal_and_grants_pass(self):
         # Нельзя получить пропуск без авторизации
