@@ -155,10 +155,11 @@ import hmac
 import hashlib
 import html
 import json
+import re
 import time
 from urllib.parse import parse_qsl
 from datetime import datetime, date, timedelta
-from database.models import User, CheckInLog, RelapseLog
+from database.models import User, CheckInLog, RelapseLog, JournalEntry
 
 # Сколько живет подпись Telegram с момента открытия Mini App
 INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
@@ -269,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261201-4")
+    raise web.HTTPFound("/webapp/index.html?v=20261201-5")
 
 
 ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -959,6 +960,71 @@ async def handle_api_spiritual_reflection(request):
         "feedback": feedback_msg
     })
 
+INTERCEPT_PASS_TTL_SECONDS = 5 * 60
+_INTERCEPT_PASSES: dict[tuple[int, str], float] = {}
+
+_APP_LAUNCH_URLS = {
+    "instagram": "https://www.instagram.com/",
+    "инстаграм": "https://www.instagram.com/",
+    "tiktok": "https://www.tiktok.com/",
+    "тикток": "https://www.tiktok.com/",
+    "youtube": "https://www.youtube.com/",
+    "ютуб": "https://www.youtube.com/",
+    "telegram": "tg://resolve",
+    "tg": "tg://resolve",
+    "телеграм": "tg://resolve",
+    "x": "https://x.com/",
+    "twitter": "https://x.com/",
+    "reddit": "https://www.reddit.com/",
+    "threads": "https://www.threads.net/",
+    "vk": "https://vk.com/",
+    "вк": "https://vk.com/",
+    "facebook": "https://www.facebook.com/",
+    "twitch": "https://www.twitch.tv/",
+    "safari": "https://www.google.com/",
+}
+
+_LAZY_REASON_TOKENS = {
+    "просто", "хз", "незнаю", "скучно", "посмотреть", "зайти",
+    "ничего", "проверить", "тест", "test", "idk", "bored", "just",
+}
+
+
+def _normalize_app_key(source_app: str) -> str:
+    key = re.sub(r"[^a-z0-9а-яё]+", "", (source_app or "").lower())
+    return key or "default"
+
+
+def _prune_expired_intercept_passes(now_ts: float | None = None) -> None:
+    now_val = time.time() if now_ts is None else now_ts
+    expired = [k for k, exp in _INTERCEPT_PASSES.items() if exp <= now_val]
+    for key in expired:
+        _INTERCEPT_PASSES.pop(key, None)
+
+
+def _validate_purpose_reason(raw_reason: str) -> tuple[str | None, str | None]:
+    cleaned = re.sub(r"\s+", " ", str(raw_reason or "")).strip()[:400]
+    if len(cleaned) < 12:
+        return None, "Напиши конкретную причину (минимум 12 символов), а не пару букв."
+    words = re.findall(r"[A-Za-zА-Яа-яЁё0-9]{2,}", cleaned)
+    if len(words) < 2:
+        return None, "Опиши цель хотя бы в двух словах (например: «ответить клиенту по заказу»)."
+    if len(set(re.sub(r"\s+", "", cleaned.lower()))) < 5:
+        return None, "Напиши настоящую причину, а не набор повторяющихся символов."
+    lowered_words = {w.lower() for w in words}
+    if lowered_words.issubset(_LAZY_REASON_TOKENS):
+        return None, "Отписка вроде «просто / посмотреть» не подойдёт. Напиши конкретно, зачем заходишь."
+    return cleaned, None
+
+
+def _resolve_app_launch_url(source_app: str) -> str | None:
+    key = _normalize_app_key(source_app)
+    for prefix, url in _APP_LAUNCH_URLS.items():
+        if prefix in key:
+            return url
+    return None
+
+
 async def handle_api_intercept_choice(request):
     """Фиксирует осознанный выбор на стоп-экране PurePath и возвращает личные планы пользователя"""
     user_id, err_resp = extract_authenticated_user_id(request)
@@ -975,8 +1041,14 @@ async def handle_api_intercept_choice(request):
 
     choice = str(data.get("choice", "")).strip()
     source_app = str(data.get("source_app", "")).strip()[:64]
-    if choice not in {"god", "satan_prompt", "satan_stop"}:
+    if choice not in {"god", "satan_prompt", "satan_stop", "purpose"}:
         return web.json_response({"error": "Invalid choice"}, status=400)
+
+    validated_reason = None
+    if choice == "purpose":
+        validated_reason, reason_err = _validate_purpose_reason(data.get("reason", ""))
+        if reason_err:
+            return web.json_response({"error": reason_err}, status=400)
 
     async with db_helper.session_factory() as session:
         user = await session.get(User, user_id)
@@ -984,8 +1056,38 @@ async def handle_api_intercept_choice(request):
             return web.json_response({"error": "User not found"}, status=404)
 
         user.consecutive_missed_checkins = 0
+        if choice == "purpose" and validated_reason:
+            today_local = recovery_tasks.to_user_time(user, recovery_tasks.server_now()).date()
+            app_label = source_app or "PurePath"
+            session.add(
+                JournalEntry(
+                    user_id=user_id,
+                    entry_date=today_local,
+                    content=f"🎯 Вход по делу ({app_label}): {validated_reason}"[:2000],
+                )
+            )
         await session.commit()
         plans = user_plans.plans_payload(await user_plans.get_plans(session, user_id))
+
+    if choice == "purpose":
+        now_ts = time.time()
+        _prune_expired_intercept_passes(now_ts)
+        expires_at = now_ts + INTERCEPT_PASS_TTL_SECONDS
+        app_key = _normalize_app_key(source_app)
+        _INTERCEPT_PASSES[(user_id, app_key)] = expires_at
+        if app_key != "default":
+            _INTERCEPT_PASSES[(user_id, "default")] = expires_at
+        logger.info(f"PurePath intercept choice=purpose app={source_app or '-'} user={user_id}")
+        return web.json_response({
+            "success": True,
+            "choice": "purpose",
+            "reason": validated_reason,
+            "allow_seconds": INTERCEPT_PASS_TTL_SECONDS,
+            "pass_until": int(expires_at),
+            "launch_url": _resolve_app_launch_url(source_app),
+            "message": "Пропуск на 5 минут открыт. Сделай конкретное дело и не уходи в ленту.",
+            "plans": plans,
+        })
 
     if choice == "god":
         message = (
@@ -1003,6 +1105,34 @@ async def handle_api_intercept_choice(request):
         "choice": choice,
         "message": message,
         "plans": plans,
+    })
+
+
+async def handle_api_intercept_pass(request):
+    """Проверяет активный 5-минутный пропуск для автоматизации Команд iOS"""
+    user_id, err_resp = extract_authenticated_user_id(request)
+    if err_resp:
+        query_token = (request.query.get("token") or "").strip()
+        if query_token:
+            verified_id = app_auth.validate_app_token(query_token, settings.bot_token)
+            if verified_id and verified_id > 0:
+                user_id = verified_id
+                err_resp = None
+    if err_resp:
+        return err_resp
+
+    now_ts = time.time()
+    _prune_expired_intercept_passes(now_ts)
+    source_app = (request.query.get("app") or "").strip()[:64]
+    app_key = _normalize_app_key(source_app)
+    expires_at = _INTERCEPT_PASSES.get((user_id, app_key), 0.0)
+    if expires_at <= now_ts and app_key != "default":
+        expires_at = _INTERCEPT_PASSES.get((user_id, "default"), 0.0)
+
+    remaining = max(0, int(round(expires_at - now_ts)))
+    return web.json_response({
+        "allow": remaining > 0,
+        "remaining_seconds": remaining,
     })
 
 
@@ -1026,6 +1156,7 @@ def create_web_app() -> web.Application:
         web.post("/api/initiate_relapse", handle_api_log_relapse),
         web.post("/api/panic", handle_api_manage_panic),
         web.post("/api/intercept_choice", handle_api_intercept_choice),
+        web.get("/api/intercept_pass", handle_api_intercept_pass),
         web.post("/api/accept_covenant", handle_api_accept_covenant)
     ])
     

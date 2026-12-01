@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Стили -->
-    <link rel="stylesheet" href="style.css?v=20261201-4">
+    <link rel="stylesheet" href="style.css?v=20261201-5">
     <!-- Telegram WebApp JS SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Chart.js для графиков -->
@@ -505,9 +505,45 @@
                 <button type="button" class="btn intercept-btn-god" id="btn-intercept-god">
                     🙏 Я поклоняюсь Богу
                 </button>
+                <button type="button" class="btn intercept-btn-purpose" id="btn-intercept-purpose">
+                    🎯 Захожу по делу
+                </button>
                 <button type="button" class="btn intercept-btn-satan" id="btn-intercept-satan">
                     ⚠️ Я поклоняюсь Сатане
                 </button>
+            </div>
+
+            <!-- Подтверждение конкретной причины («Захожу по делу») -->
+            <div id="intercept-purpose-panel" class="intercept-panel intercept-purpose-box hidden">
+                <p class="intercept-purpose-title">А точно ли ты заходишь по делу?</p>
+                <p class="intercept-result-msg">
+                    Напиши конкретную цель и что именно сделаешь (минимум 12 символов и 2 слова). Причина запишется в дневник, а при входе на 5 минут откроется пропуск.
+                </p>
+                <textarea id="intercept-purpose-input" rows="3" maxlength="400" class="spiritual-textarea" placeholder="Например: ответить клиенту по заказу и сразу выйти"></textarea>
+                <div id="intercept-purpose-error" class="intercept-purpose-error hidden"></div>
+                <div class="intercept-actions">
+                    <button type="button" class="btn btn-primary" id="btn-intercept-purpose-submit">
+                        🔓 Подтвердить причину и войти
+                    </button>
+                    <button type="button" class="btn btn-secondary" id="btn-intercept-purpose-cancel">
+                        ✋ Нет, остаться в трекере
+                    </button>
+                </div>
+            </div>
+
+            <!-- Пропуск на 5 минут выдан -->
+            <div id="intercept-purpose-granted" class="intercept-panel hidden">
+                <p class="intercept-purpose-title">✅ Пропуск на 5 минут открыт</p>
+                <div class="intercept-pass-echo" id="intercept-purpose-echo"></div>
+                <p class="intercept-result-msg">Сделай только то, что написал, и не открывай ленту.</p>
+                <div class="intercept-actions">
+                    <a id="btn-intercept-launch-app" href="#" target="_blank" rel="noopener" class="btn btn-primary hidden" style="text-decoration: none;">
+                        ↗️ Перейти в приложение
+                    </a>
+                    <button type="button" class="btn btn-secondary" id="btn-intercept-purpose-dashboard">
+                        📊 Закрыть и вернуться в трекер
+                    </button>
+                </div>
             </div>
 
             <!-- Результат выбора «Я поклоняюсь Богу» -->
@@ -536,6 +572,6 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Логика работы приложения -->
-    <script src="js/app.js?v=20261201-4"></script>
+    <script src="js/app.js?v=20261201-5"></script>
 </body>
 </html>

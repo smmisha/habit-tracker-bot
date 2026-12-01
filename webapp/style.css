@@ -1179,6 +1179,49 @@ textarea:focus, .form-input:focus, .form-select:focus {
     min-height: 46px;
 }
 
+.intercept-btn-purpose {
+    background: rgba(96, 239, 255, 0.1);
+    color: #74b9ff;
+    border: 1px solid rgba(96, 239, 255, 0.35);
+    font-weight: 600;
+    font-size: 14px;
+    min-height: 48px;
+}
+
+.intercept-purpose-box {
+    background: rgba(96, 239, 255, 0.06);
+    border: 1px solid rgba(96, 239, 255, 0.28);
+    border-radius: 14px;
+    padding: 14px;
+}
+
+.intercept-purpose-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #74b9ff;
+}
+
+.intercept-purpose-error {
+    font-size: 12.5px;
+    line-height: 1.4;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(255, 214, 10, 0.12);
+    border: 1px solid rgba(255, 214, 10, 0.35);
+    color: #ffeaa7;
+}
+
+.intercept-pass-echo {
+    background: rgba(0, 255, 135, 0.08);
+    border: 1px solid rgba(0, 255, 135, 0.25);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #dfe6e9;
+}
+
 .intercept-panel {
     display: flex;
     flex-direction: column;

@@ -1683,6 +1683,15 @@ function openIntercept(sourceApp = '') {
     document.getElementById('intercept-main-actions')?.classList.remove('hidden');
     document.getElementById('intercept-god-result')?.classList.add('hidden');
     document.getElementById('intercept-satan-warning')?.classList.add('hidden');
+    document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
+    document.getElementById('intercept-purpose-granted')?.classList.add('hidden');
+    const purposeInput = document.getElementById('intercept-purpose-input');
+    if (purposeInput) purposeInput.value = '';
+    const purposeErr = document.getElementById('intercept-purpose-error');
+    if (purposeErr) {
+        purposeErr.textContent = '';
+        purposeErr.classList.add('hidden');
+    }
     overlay.classList.remove('hidden');
 }
 
@@ -1693,12 +1702,37 @@ function closeIntercept() {
     }
 }
 
-async function sendInterceptChoice(choice) {
+const LAZY_PURPOSE_TOKENS = new Set([
+    'просто', 'хз', 'незнаю', 'скучно', 'посмотреть', 'зайти',
+    'ничего', 'проверить', 'тест', 'test', 'idk', 'bored', 'just'
+]);
+
+function validatePurposeReasonClient(raw) {
+    const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (cleaned.length < 12) {
+        return { ok: false, error: 'Напиши конкретную причину (минимум 12 символов), а не пару букв.' };
+    }
+    const words = cleaned.match(/[A-Za-zА-Яа-яЁё0-9]{2,}/g) || [];
+    if (words.length < 2) {
+        return { ok: false, error: 'Опиши цель хотя бы в двух словах (например: «ответить клиенту по заказу»).' };
+    }
+    if (new Set(cleaned.replace(/\s+/g, '').toLowerCase()).size < 5) {
+        return { ok: false, error: 'Напиши настоящую причину, а не повторяющиеся символы.' };
+    }
+    if (words.every((w) => LAZY_PURPOSE_TOKENS.has(w.toLowerCase()))) {
+        return { ok: false, error: 'Отписка вроде «просто / посмотреть» не подойдёт. Напиши конкретно, зачем заходишь.' };
+    }
+    return { ok: true, cleaned };
+}
+
+async function sendInterceptChoice(choice, extra = {}) {
     const hasAuth = Boolean((tg && tg.initData) || getAppToken());
     if (!hasAuth) {
         return {
+            ok: true,
             success: true,
             plans: cachedPlans,
+            reason: extra.reason || '',
             message: choice === 'god'
                 ? 'Ты выбрал верность Иегове и защитил чистоту сердца. Закрой соцсеть и переключись на полезное дело.'
                 : 'Остановись прямо сейчас — одна минута иллюзии не стоит чистой совести.'
@@ -1709,15 +1743,20 @@ async function sendInterceptChoice(choice) {
         const resp = await apiFetch('/api/intercept_choice', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ choice, source_app: currentInterceptApp })
+            body: JSON.stringify({ choice, source_app: currentInterceptApp, ...extra })
         });
-        if (resp.ok) {
-            return await resp.json();
+        let payload = null;
+        try {
+            payload = await resp.json();
+        } catch (_) {}
+        if (resp.ok && payload) {
+            return { ok: true, ...payload };
         }
+        return { ok: false, error: payload?.error || `Ошибка сервера (${resp.status})` };
     } catch (e) {
         console.error('Intercept choice error:', e);
     }
-    return null;
+    return { ok: false, error: 'Не удалось связаться с сервером.' };
 }
 
 document.getElementById('btn-open-intercept-screen')?.addEventListener('click', () => {
@@ -1736,6 +1775,81 @@ document.getElementById('btn-intercept-god')?.addEventListener('click', async ()
     document.getElementById('intercept-satan-warning')?.classList.add('hidden');
     document.getElementById('intercept-god-result')?.classList.remove('hidden');
     notifyNative({ type: 'interceptChoice', choice: 'god', sourceApp: currentInterceptApp });
+});
+
+document.getElementById('btn-intercept-purpose')?.addEventListener('click', () => {
+    hapticImpact('medium');
+    document.getElementById('intercept-main-actions')?.classList.add('hidden');
+    document.getElementById('intercept-god-result')?.classList.add('hidden');
+    document.getElementById('intercept-satan-warning')?.classList.add('hidden');
+    document.getElementById('intercept-purpose-granted')?.classList.add('hidden');
+    const errEl = document.getElementById('intercept-purpose-error');
+    errEl?.classList.add('hidden');
+    document.getElementById('intercept-purpose-panel')?.classList.remove('hidden');
+    document.getElementById('intercept-purpose-input')?.focus();
+});
+
+document.getElementById('btn-intercept-purpose-cancel')?.addEventListener('click', () => {
+    hapticImpact('light');
+    document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
+    document.getElementById('intercept-main-actions')?.classList.remove('hidden');
+});
+
+document.getElementById('btn-intercept-purpose-submit')?.addEventListener('click', async () => {
+    const input = document.getElementById('intercept-purpose-input');
+    const errEl = document.getElementById('intercept-purpose-error');
+    const submitBtn = document.getElementById('btn-intercept-purpose-submit');
+    const check = validatePurposeReasonClient(input?.value || '');
+    if (!check.ok) {
+        hapticNotification('warning');
+        if (errEl) {
+            errEl.textContent = check.error;
+            errEl.classList.remove('hidden');
+        }
+        return;
+    }
+    errEl?.classList.add('hidden');
+    if (submitBtn) submitBtn.disabled = true;
+
+    const data = await sendInterceptChoice('purpose', { reason: check.cleaned });
+    if (submitBtn) submitBtn.disabled = false;
+
+    if (!data || !data.ok) {
+        hapticNotification('error');
+        if (errEl) {
+            errEl.textContent = data?.error || 'Не удалось подтвердить причину.';
+            errEl.classList.remove('hidden');
+        }
+        return;
+    }
+
+    hapticNotification('success');
+    const echoEl = document.getElementById('intercept-purpose-echo');
+    if (echoEl) {
+        echoEl.textContent = `Твоя цель: «${data.reason || check.cleaned}»`;
+    }
+    const launchBtn = document.getElementById('btn-intercept-launch-app');
+    if (launchBtn) {
+        if (data.launch_url) {
+            launchBtn.href = data.launch_url;
+            launchBtn.textContent = currentInterceptApp
+                ? `↗️ Открыть ${currentInterceptApp}`
+                : '↗️ Перейти в приложение';
+            launchBtn.classList.remove('hidden');
+        } else {
+            launchBtn.classList.add('hidden');
+        }
+    }
+
+    document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
+    document.getElementById('intercept-purpose-granted')?.classList.remove('hidden');
+    notifyNative({ type: 'interceptChoice', choice: 'purpose', sourceApp: currentInterceptApp });
+    loadAllData().catch(() => {});
+});
+
+document.getElementById('btn-intercept-purpose-dashboard')?.addEventListener('click', () => {
+    closeIntercept();
+    switchTab('dashboard');
 });
 
 document.getElementById('btn-intercept-satan')?.addEventListener('click', async () => {

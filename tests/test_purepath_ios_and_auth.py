@@ -18,11 +18,12 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import Chat, Message
 from aiogram.types import User as TgUser
 from aiohttp.test_utils import AioHTTPTestCase
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from config.config import settings
 from database.db_helper import db_helper
-from database.models import Base, User, UserPlan
+from database.models import Base, JournalEntry, User, UserPlan
 from handlers import common
 from main import create_web_app
 from services.app_auth import APP_TOKEN_MAX_AGE_SECONDS, generate_app_token, validate_app_token
@@ -182,6 +183,67 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertEqual(resp_js.status, 200)
         js = await resp_js.text()
         self.assertIn("initDnsFilterCard", js)
+        self.assertIn("validatePurposeReasonClient", js)
+
+        self.assertIn('id="btn-intercept-purpose"', html)
+        self.assertIn('id="intercept-purpose-panel"', html)
+        self.assertIn('id="intercept-purpose-input"', html)
+        self.assertIn('id="btn-intercept-purpose-submit"', html)
+
+    async def test_intercept_purpose_requires_reason_logs_journal_and_grants_pass(self):
+        # Нельзя получить пропуск без авторизации
+        unauth_pass = await self.client.request("GET", "/api/intercept_pass?app=Instagram")
+        self.assertEqual(unauth_pass.status, 401)
+
+        # Короткая или ленивая отписка отклоняется
+        for bad_reason in ["", "привет", "просто", "ааааааааааааа", "просто посмотреть"]:
+            bad_resp = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "purpose", "source_app": "Instagram", "reason": bad_reason},
+            )
+            self.assertEqual(bad_resp.status, 400, f"Expected 400 for reason={bad_reason!r}")
+
+        # До подтверждения причины пропуск неактивен
+        before_pass = await self.client.request(
+            "GET",
+            f"/api/intercept_pass?app=Instagram&token={self.app_token}",
+        )
+        self.assertEqual(before_pass.status, 200)
+        self.assertFalse((await before_pass.json())["allow"])
+
+        # Конкретная причина сохраняется в дневник и открывает 5-минутный пропуск
+        valid_reason = "Ответить клиенту по заказу и сразу закрыть"
+        ok_resp = await self.client.request(
+            "POST",
+            "/api/intercept_choice",
+            headers={"X-App-Token": self.app_token},
+            json={"choice": "purpose", "source_app": "Instagram", "reason": valid_reason},
+        )
+        self.assertEqual(ok_resp.status, 200)
+        payload = await ok_resp.json()
+        self.assertTrue(payload["success"])
+        self.assertEqual(payload["choice"], "purpose")
+        self.assertEqual(payload["allow_seconds"], 300)
+        self.assertEqual(payload["launch_url"], "https://www.instagram.com/")
+
+        after_pass = await self.client.request(
+            "GET",
+            f"/api/intercept_pass?app=Instagram&token={self.app_token}",
+        )
+        self.assertEqual(after_pass.status, 200)
+        pass_data = await after_pass.json()
+        self.assertTrue(pass_data["allow"])
+        self.assertGreater(pass_data["remaining_seconds"], 0)
+
+        async with self.session_factory() as session:
+            entries = (
+                await session.execute(select(JournalEntry).where(JournalEntry.user_id == self.user_id))
+            ).scalars().all()
+            self.assertEqual(len(entries), 1)
+            self.assertIn(valid_reason, entries[0].content)
+            self.assertIn("Instagram", entries[0].content)
 
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):
