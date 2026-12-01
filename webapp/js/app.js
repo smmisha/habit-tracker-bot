@@ -1729,6 +1729,12 @@ function validatePurposeReasonClient(raw) {
 async function sendInterceptChoice(choice, extra = {}) {
     const hasAuth = Boolean((tg && tg.initData) || getAppToken());
     if (!hasAuth) {
+        if (choice === 'purpose') {
+            return {
+                ok: false,
+                error: 'Сначала вставь токен из команды /app на главном экране PurePath (или в Настройках) — без него пропуск на 5 минут не сохранится на сервере.'
+            };
+        }
         return {
             ok: true,
             success: true,

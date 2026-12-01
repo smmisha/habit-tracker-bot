@@ -225,13 +225,22 @@ class TestPurePathApi(AioHTTPTestCase):
             )
             self.assertEqual(bad_resp.status, 400, f"Expected 400 for reason={bad_reason!r}")
 
-        # До подтверждения причины пропуск неактивен
+        # До подтверждения причины пропуск неактивен (и отдаёт no-store + fmt=text)
         before_pass = await self.client.request(
             "GET",
             f"/api/intercept_pass?app=Instagram&token={self.app_token}",
         )
         self.assertEqual(before_pass.status, 200)
+        self.assertIn("no-store", before_pass.headers.get("Cache-Control", ""))
         self.assertFalse((await before_pass.json())["allow"])
+
+        before_text = await self.client.request(
+            "GET",
+            f"/api/intercept_pass?fmt=text&token={self.app_token}",
+        )
+        self.assertEqual(before_text.status, 200)
+        self.assertIn("no-store", before_text.headers.get("Cache-Control", ""))
+        self.assertEqual(await before_text.text(), "BLOCK")
 
         # Конкретная причина сохраняется в дневник и открывает 5-минутный пропуск
         valid_reason = "Ответить клиенту по заказу и сразу закрыть"
@@ -256,6 +265,14 @@ class TestPurePathApi(AioHTTPTestCase):
         pass_data = await after_pass.json()
         self.assertTrue(pass_data["allow"])
         self.assertGreater(pass_data["remaining_seconds"], 0)
+
+        after_text = await self.client.request(
+            "POST",
+            f"/api/intercept_pass?fmt=text&token={self.app_token}",
+        )
+        self.assertEqual(after_text.status, 200)
+        self.assertIn("no-store", after_text.headers.get("Cache-Control", ""))
+        self.assertEqual(await after_text.text(), "ALLOW")
 
         async with self.session_factory() as session:
             entries = (

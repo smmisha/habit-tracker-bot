@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261201-8")
+    raise web.HTTPFound("/webapp/index.html?v=20261201-9")
 
 
 ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -1147,10 +1147,25 @@ async def handle_api_intercept_pass(request):
         expires_at = _INTERCEPT_PASSES.get((user_id, "default"), 0.0)
 
     remaining = max(0, int(round(expires_at - now_ts)))
-    return web.json_response({
-        "allow": remaining > 0,
-        "remaining_seconds": remaining,
-    })
+    is_allowed = remaining > 0
+    headers = {}
+    _apply_no_cache_headers(headers)
+
+    if (request.query.get("fmt") or "").strip().lower() == "text":
+        return web.Response(
+            text="ALLOW" if is_allowed else "BLOCK",
+            content_type="text/plain",
+            charset="utf-8",
+            headers=headers,
+        )
+
+    return web.json_response(
+        {
+            "allow": is_allowed,
+            "remaining_seconds": remaining,
+        },
+        headers=headers,
+    )
 
 
 def create_web_app() -> web.Application:
@@ -1175,6 +1190,7 @@ def create_web_app() -> web.Application:
         web.post("/api/panic", handle_api_manage_panic),
         web.post("/api/intercept_choice", handle_api_intercept_choice),
         web.get("/api/intercept_pass", handle_api_intercept_pass),
+        web.post("/api/intercept_pass", handle_api_intercept_pass),
         web.post("/api/accept_covenant", handle_api_accept_covenant)
     ])
     
