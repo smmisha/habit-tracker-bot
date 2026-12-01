@@ -21,25 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Validate Safari Content Blocker JSON
-        working-directory: ios
-        run: |
-          python3 - <<'PY'
-          import json
-          with open("PurePathBlocker/blockerList.json", "r", encoding="utf-8") as f:
-              rules = json.load(f)
-          assert isinstance(rules, list) and len(rules) > 0
-          for i, rule in enumerate(rules):
-              assert "trigger" in rule and "url-filter" in rule["trigger"], f"Rule {i} missing url-filter"
-              pat = rule["trigger"]["url-filter"]
-              pat.encode("ascii")
-              # WebKit Content Blocker allows unescaped '$' only at the very end
-              for idx, ch in enumerate(pat[:-1]):
-                  assert not (ch == "$" and (idx == 0 or pat[idx - 1] != "\\")), f"Rule {i} has non-trailing $"
-              assert rule.get("action", {}).get("type") in {"block", "block-cookies", "css-display-none", "ignore-previous-rules", "make-https"}
-          print(f"Validated {len(rules)} Safari content blocker rules.")
-          PY
-
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -61,7 +42,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/PurePathIPA/Payload"
           ditto "$RUNNER_TEMP/PurePathDevice/Build/Products/Release-iphoneos/PurePath.app" \
             "$RUNNER_TEMP/PurePathIPA/Payload/PurePath.app"
-          test -d "$RUNNER_TEMP/PurePathIPA/Payload/PurePath.app/PlugIns/PurePathBlocker.appex"
           test -f "$RUNNER_TEMP/PurePathIPA/Payload/PurePath.app/Assets.car"
           cd "$RUNNER_TEMP/PurePathIPA"
           ditto -c -k --sequesterRsrc --keepParent Payload "$RUNNER_TEMP/PurePath-iPhone-unsigned.ipa"

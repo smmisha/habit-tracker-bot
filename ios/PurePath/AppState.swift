@@ -1,6 +1,5 @@
 import Combine
 import Foundation
-import SafariServices
 
 enum PurePathRoute: Equatable {
     case dashboard
@@ -9,9 +8,7 @@ enum PurePathRoute: Equatable {
 
     var hashFragment: String {
         switch self {
-        case .dashboard:
-            return ""
-        case .sos:
+        case .dashboard, .sos:
             return ""
         case .intercept(let appName):
             let trimmed = appName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -20,26 +17,6 @@ enum PurePathRoute: Equatable {
             }
             let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
             return "#intercept?app=\(encoded)"
-        }
-    }
-}
-
-enum BlockerStatus: Equatable {
-    case unknown
-    case enabled
-    case disabled
-    case error(String)
-
-    var title: String {
-        switch self {
-        case .unknown:
-            return "Проверка статуса…"
-        case .enabled:
-            return "Включён в Safari"
-        case .disabled:
-            return "Выключен в настройках Safari"
-        case .error(let msg):
-            return "Не удалось проверить: \(msg)"
         }
     }
 }
@@ -56,7 +33,6 @@ final class AppState: ObservableObject {
     @Published var route: PurePathRoute = .dashboard
     @Published var isShowingSetup: Bool = false
     @Published var isWebOffline: Bool = false
-    @Published var blockerStatus: BlockerStatus = .unknown
     @Published var pendingInterceptCommand: (nonce: UUID, appName: String)?
 
     init() {
@@ -65,17 +41,11 @@ final class AppState: ObservableObject {
         self.serverURLString = storedURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? Self.defaultServerURL
             : storedURL
-        refreshBlockerStatus()
     }
 
     var isInterceptActive: Bool {
         if case .intercept = route { return true }
         return false
-    }
-
-    var blockerExtensionIdentifier: String {
-        let base = Bundle.main.bundleIdentifier ?? "dev.purepath.ios"
-        return "\(base).blocker"
     }
 
     var webEntryURL: URL {
@@ -151,31 +121,6 @@ final class AppState: ObservableObject {
         default:
             isShowingSetup = false
             route = .dashboard
-        }
-    }
-
-    func refreshBlockerStatus() {
-        let identifier = blockerExtensionIdentifier
-        SFContentBlockerManager.getStateOfContentBlocker(withIdentifier: identifier) { [weak self] state, error in
-            Task { @MainActor in
-                guard let self else { return }
-                if let error {
-                    self.blockerStatus = .error(error.localizedDescription)
-                } else if state?.isEnabled == true {
-                    self.blockerStatus = .enabled
-                } else {
-                    self.blockerStatus = .disabled
-                }
-            }
-        }
-    }
-
-    func reloadBlockerRules() {
-        let identifier = blockerExtensionIdentifier
-        SFContentBlockerManager.reloadContentBlocker(withIdentifier: identifier) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshBlockerStatus()
-            }
         }
     }
 }

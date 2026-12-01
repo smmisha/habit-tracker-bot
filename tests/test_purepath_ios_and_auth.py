@@ -1,4 +1,5 @@
 import json
+import plistlib
 import re
 import sys
 import time
@@ -220,42 +221,18 @@ class TestAppCommand(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/start", text)
 
 
-class TestSafariContentBlockerRules(unittest.TestCase):
-    def test_safari_content_blocker_rules_valid_and_targeted(self):
-        blocker_path = Path(__file__).parent.parent / "ios" / "PurePathBlocker" / "blockerList.json"
-        rules = json.loads(blocker_path.read_text(encoding="utf-8"))
-        self.assertIsInstance(rules, list)
-        self.assertGreaterEqual(len(rules), 5)
+class TestPurePathIosProjectConfig(unittest.TestCase):
+    def test_ios_project_has_single_target_url_scheme_and_icon(self):
+        ios_dir = Path(__file__).parent.parent / "ios"
+        project_yml = (ios_dir / "project.yml").read_text(encoding="utf-8")
+        self.assertIn("PRODUCT_BUNDLE_IDENTIFIER: dev.purepath.ios", project_yml)
+        self.assertNotIn("PurePathBlocker", project_yml)
+        self.assertFalse((ios_dir / "PurePathBlocker").exists())
 
-        patterns = []
-        for idx, rule in enumerate(rules):
-            pat = rule["trigger"]["url-filter"]
-            pat.encode("ascii")
-            for pos, ch in enumerate(pat[:-1]):
-                self.assertFalse(
-                    ch == "$" and (pos == 0 or pat[pos - 1] != "\\"),
-                    f"Rule {idx} has non-trailing $ anchor",
-                )
-            self.assertEqual(rule["action"]["type"], "block")
-            patterns.append(re.compile(pat, re.IGNORECASE))
+        with (ios_dir / "PurePath" / "Info.plist").open("rb") as f:
+            plist = plistlib.load(f)
+        schemes = [s for item in plist.get("CFBundleURLTypes", []) for s in item.get("CFBundleURLSchemes", [])]
+        self.assertIn("purepath", schemes)
 
-        blocked_urls = [
-            "https://www.pornhub.com/view_video.php?viewkey=123",
-            "https://xvideos.com/",
-            "https://www.reddit.com/r/nsfw",
-            "https://www.reddit.com/r/gonewild/top/?t=week",
-            "https://www.google.com/search?q=porn+video",
-            "https://x.com/search?q=nsfw",
-        ]
-        allowed_urls = [
-            "https://wol.jw.org/ru/wol/d/r2/lp-u/2019447",
-            "https://www.jw.org/ru/",
-            "https://t.me/XXXhabitTracker_bot",
-            "https://github.com/smmisha",
-            "https://www.google.com/search?q=swiftui+wkwebview",
-        ]
-
-        for url in blocked_urls:
-            self.assertTrue(any(p.search(url) for p in patterns), f"Expected blocked: {url}")
-        for url in allowed_urls:
-            self.assertFalse(any(p.search(url) for p in patterns), f"Expected allowed: {url}")
+        icon_path = ios_dir / "PurePath" / "Assets.xcassets" / "AppIcon.appiconset" / "AppIcon-1024.png"
+        self.assertTrue(icon_path.is_file())

@@ -23,27 +23,3 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: PurePath/Info.plist
-    dependencies:
-      - target: PurePathBlocker
-        embed: true
-
-  PurePathBlocker:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: PurePathBlocker
-        excludes:
-          - Info.plist
-    resources:
-      - path: PurePathBlocker/blockerList.json
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.purepath.ios.blocker
-        PRODUCT_NAME: PurePathBlocker
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "5.0"
-        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-        TARGETED_DEVICE_FAMILY: "1"
-        GENERATE_INFOPLIST_FILE: "NO"
-        INFOPLIST_FILE: PurePathBlocker/Info.plist

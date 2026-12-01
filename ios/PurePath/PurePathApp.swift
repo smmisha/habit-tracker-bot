@@ -3,7 +3,6 @@ import SwiftUI
 @main
 struct PurePathApp: App {
     @StateObject private var appState = AppState()
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -11,11 +10,6 @@ struct PurePathApp: App {
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in
                     appState.handleIncomingURL(url)
-                }
-                .onChange(of: scenePhase) { _, newPhase in
-                    if newPhase == .active {
-                        appState.refreshBlockerStatus()
-                    }
                 }
         }
     }
