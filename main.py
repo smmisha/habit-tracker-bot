@@ -269,7 +269,75 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261201-2")
+    raise web.HTTPFound("/webapp/index.html?v=20261201-3")
+
+
+ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>DNSSettings</key>
+            <dict>
+                <key>DNSProtocol</key>
+                <string>HTTPS</string>
+                <key>ServerURL</key>
+                <string>https://family.adguard-dns.com/dns-query</string>
+                <key>ServerAddresses</key>
+                <array>
+                    <string>94.140.14.15</string>
+                    <string>94.140.15.16</string>
+                    <string>2a10:50c0::bad1:ff</string>
+                    <string>2a10:50c0::bad2:ff</string>
+                </array>
+            </dict>
+            <key>PayloadDescription</key>
+            <string>Бесплатный шифрованный AdGuard Family DNS (блокировка 18+ сайтов и SafeSearch)</string>
+            <key>PayloadDisplayName</key>
+            <string>PurePath — AdGuard Family DNS</string>
+            <key>PayloadIdentifier</key>
+            <string>dev.purepath.dns.adguard.family</string>
+            <key>PayloadType</key>
+            <string>com.apple.dnsSettings.managed</string>
+            <key>PayloadUUID</key>
+            <string>5f1c7e4a-8c3e-4b9b-9b5e-2c4a9e6c1101</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+            <key>ProhibitDisablement</key>
+            <false/>
+        </dict>
+    </array>
+    <key>PayloadDescription</key>
+    <string>Бесплатная системная фильтрация 18+ доменов на iPhone через AdGuard DNS Family</string>
+    <key>PayloadDisplayName</key>
+    <string>PurePath Family DNS (Бесплатно)</string>
+    <key>PayloadIdentifier</key>
+    <string>dev.purepath.profile.dns.family</string>
+    <key>PayloadRemovalDisallowed</key>
+    <false/>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>a9d41e12-4c7f-4a8e-8f12-7b3c8d9e2202</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>
+"""
+
+
+async def handle_dns_family_mobileconfig(request):
+    """Отдаёт бесплатный iOS-профиль AdGuard DNS Family без рекламных страниц"""
+    return web.Response(
+        text=ADGUARD_FAMILY_MOBILECONFIG,
+        headers={
+            "Content-Type": "application/x-apple-aspen-config; charset=utf-8",
+            "Content-Disposition": 'attachment; filename="purepath-adguard-family.mobileconfig"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 async def handle_api_stats(request):
     """API получения статистики пользователя для WebApp"""
@@ -945,6 +1013,7 @@ def create_web_app() -> web.Application:
         web.get("/", handle_ping),
         web.post("/maintenance", handle_ping),
         web.get("/dashboard", handle_webapp),
+        web.get("/dns/adguard-family.mobileconfig", handle_dns_family_mobileconfig),
         web.get("/api/stats", handle_api_stats),
         web.get("/api/spiritual_help", handle_api_spiritual_help),
         web.post("/api/spiritual_help", handle_api_spiritual_help),

@@ -154,6 +154,21 @@ class TestPurePathApi(AioHTTPTestCase):
             user = await session.get(User, self.user_id)
             self.assertEqual(user.consecutive_missed_checkins, 0)
 
+    async def test_dns_family_mobileconfig_is_valid_apple_plist(self):
+        resp = await self.client.request("GET", "/dns/adguard-family.mobileconfig")
+        self.assertEqual(resp.status, 200)
+        self.assertIn("application/x-apple-aspen-config", resp.headers.get("Content-Type", ""))
+        raw = await resp.read()
+        plist = plistlib.loads(raw)
+        self.assertEqual(plist["PayloadType"], "Configuration")
+        dns_payload = plist["PayloadContent"][0]
+        self.assertEqual(dns_payload["PayloadType"], "com.apple.dnsSettings.managed")
+        self.assertEqual(dns_payload["DNSSettings"]["DNSProtocol"], "HTTPS")
+        self.assertEqual(
+            dns_payload["DNSSettings"]["ServerURL"],
+            "https://family.adguard-dns.com/dns-query",
+        )
+
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
