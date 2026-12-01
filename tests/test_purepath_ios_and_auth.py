@@ -189,6 +189,9 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn('id="intercept-purpose-panel"', html)
         self.assertIn('id="intercept-purpose-input"', html)
         self.assertIn('id="btn-intercept-purpose-submit"', html)
+        self.assertIn('id="intercept-satan-confirm"', html)
+        self.assertIn('id="btn-intercept-satan-misclick"', html)
+        self.assertIn('id="btn-intercept-satan-proceed"', html)
 
     async def test_intercept_purpose_requires_reason_logs_journal_and_grants_pass(self):
         # Нельзя получить пропуск без авторизации

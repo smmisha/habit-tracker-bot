@@ -1682,6 +1682,7 @@ function openIntercept(sourceApp = '') {
 
     document.getElementById('intercept-main-actions')?.classList.remove('hidden');
     document.getElementById('intercept-god-result')?.classList.add('hidden');
+    document.getElementById('intercept-satan-confirm')?.classList.add('hidden');
     document.getElementById('intercept-satan-warning')?.classList.add('hidden');
     document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
     document.getElementById('intercept-purpose-granted')?.classList.add('hidden');
@@ -1852,10 +1853,24 @@ document.getElementById('btn-intercept-purpose-dashboard')?.addEventListener('cl
     switchTab('dashboard');
 });
 
-document.getElementById('btn-intercept-satan')?.addEventListener('click', async () => {
+document.getElementById('btn-intercept-satan')?.addEventListener('click', () => {
     hapticNotification('warning');
     document.getElementById('intercept-main-actions')?.classList.add('hidden');
     document.getElementById('intercept-god-result')?.classList.add('hidden');
+    document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
+    document.getElementById('intercept-satan-warning')?.classList.add('hidden');
+    document.getElementById('intercept-satan-confirm')?.classList.remove('hidden');
+});
+
+document.getElementById('btn-intercept-satan-misclick')?.addEventListener('click', () => {
+    hapticImpact('light');
+    document.getElementById('intercept-satan-confirm')?.classList.add('hidden');
+    document.getElementById('intercept-main-actions')?.classList.remove('hidden');
+});
+
+document.getElementById('btn-intercept-satan-proceed')?.addEventListener('click', async () => {
+    hapticNotification('warning');
+    document.getElementById('intercept-satan-confirm')?.classList.add('hidden');
     document.getElementById('intercept-satan-warning')?.classList.remove('hidden');
     await sendInterceptChoice('satan_prompt');
 });

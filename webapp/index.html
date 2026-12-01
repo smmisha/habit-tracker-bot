@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Стили -->
-    <link rel="stylesheet" href="style.css?v=20261201-5">
+    <link rel="stylesheet" href="style.css?v=20261201-6">
     <!-- Telegram WebApp JS SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Chart.js для графиков -->
@@ -556,7 +556,17 @@
                 </div>
             </div>
 
-            <!-- Предупреждение при выборе «Я поклоняюсь Сатане» -->
+            <!-- Переспрос на случай случайного нажатия «Я поклоняюсь Сатане» -->
+            <div id="intercept-satan-confirm" class="intercept-panel intercept-warning-box hidden">
+                <p class="intercept-warning-title">Точно ли ты хотел это нажать?</p>
+                <p class="intercept-result-msg">Если ты случайно промахнулся по кнопке — просто вернись назад, ничего не записано.</p>
+                <div class="intercept-actions">
+                    <button type="button" class="btn btn-success" id="btn-intercept-satan-misclick">↩️ Я промахнулся — вернуться</button>
+                    <button type="button" class="btn intercept-btn-satan" id="btn-intercept-satan-proceed">⚠️ Нет, я нажал осознанно</button>
+                </div>
+            </div>
+
+            <!-- Предупреждение при подтверждённом выборе «Я поклоняюсь Сатане» -->
             <div id="intercept-satan-warning" class="intercept-panel intercept-warning-box hidden">
                 <p class="intercept-warning-title">Остановись и подумай</p>
                 <p class="intercept-result-msg">Ты действительно хочешь променять чистую совесть перед Иеговой на несколько секунд иллюзии? Прямо сейчас ты ещё чист.</p>
@@ -572,6 +582,6 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Логика работы приложения -->
-    <script src="js/app.js?v=20261201-5"></script>
+    <script src="js/app.js?v=20261201-6"></script>
 </body>
 </html>
