@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261201-9")
+    raise web.HTTPFound("/webapp/index.html?v=20261201-10")
 
 
 ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -351,7 +351,7 @@ async def handle_purepath_shortcut(request):
     return web.Response(
         body=data,
         headers={
-            "Content-Type": "application/octet-stream",
+            "Content-Type": "application/x-apple-shortcut",
             "Content-Disposition": 'attachment; filename="PurePath.shortcut"',
             "Cache-Control": "no-store",
         },
@@ -998,6 +998,8 @@ _APP_LAUNCH_URLS = {
     "вк": "https://vk.com/",
     "facebook": "https://www.facebook.com/",
     "twitch": "https://www.twitch.tv/",
+    "appstore": "https://apps.apple.com/",
+    "duckduckgo": "https://duckduckgo.com/",
     "safari": "https://www.google.com/",
 }
 
@@ -1036,8 +1038,10 @@ def _validate_purpose_reason(raw_reason: str) -> tuple[str | None, str | None]:
 
 def _resolve_app_launch_url(source_app: str) -> str | None:
     key = _normalize_app_key(source_app)
+    if key in _APP_LAUNCH_URLS:
+        return _APP_LAUNCH_URLS[key]
     for prefix, url in _APP_LAUNCH_URLS.items():
-        if prefix in key:
+        if len(prefix) >= 4 and prefix in key:
             return url
     return None
 

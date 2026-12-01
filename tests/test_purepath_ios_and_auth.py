@@ -192,6 +192,7 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn('id="intercept-satan-confirm"', html)
         self.assertIn('id="btn-intercept-satan-misclick"', html)
         self.assertIn('id="btn-intercept-satan-proceed"', html)
+        self.assertIn('id="intercept-purpose-app-picker"', html)
         self.assertIn('/shortcut/purepath.shortcut', html)
 
         main_block = html.split('id="intercept-main-actions"', 1)[1].split("</div>", 1)[0]
@@ -205,10 +206,19 @@ class TestPurePathApi(AioHTTPTestCase):
     async def test_signed_purepath_shortcut_served_with_aea1_header(self):
         resp = await self.client.request("GET", "/shortcut/purepath.shortcut")
         self.assertEqual(resp.status, 200)
+        self.assertIn("application/x-apple-shortcut", resp.headers.get("Content-Type", ""))
         self.assertIn("PurePath.shortcut", resp.headers.get("Content-Disposition", ""))
         raw = await resp.read()
         self.assertTrue(raw.startswith(b"AEA1"))
         self.assertGreater(len(raw), 5000)
+
+    async def test_resolve_app_launch_url_handles_app_store_and_exact_x(self):
+        from main import _resolve_app_launch_url
+
+        self.assertEqual(_resolve_app_launch_url("App Store"), "https://apps.apple.com/")
+        self.assertEqual(_resolve_app_launch_url("Telegram"), "tg://resolve")
+        self.assertEqual(_resolve_app_launch_url("X"), "https://x.com/")
+        self.assertIsNone(_resolve_app_launch_url("Firefox"))
 
     async def test_intercept_purpose_requires_reason_logs_journal_and_grants_pass(self):
         # Нельзя получить пропуск без авторизации

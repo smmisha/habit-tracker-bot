@@ -1836,15 +1836,18 @@ document.getElementById('btn-intercept-purpose-submit')?.addEventListener('click
         echoEl.textContent = `Твоя цель: «${data.reason || check.cleaned}»`;
     }
     const launchBtn = document.getElementById('btn-intercept-launch-app');
+    const pickerEl = document.getElementById('intercept-purpose-app-picker');
     if (launchBtn) {
         if (data.launch_url) {
             launchBtn.href = data.launch_url;
             launchBtn.textContent = currentInterceptApp
-                ? `↗️ Открыть ${currentInterceptApp}`
-                : '↗️ Перейти в приложение';
+                ? `↩️ Назад в ${currentInterceptApp}`
+                : '↩️ Назад в приложение';
             launchBtn.classList.remove('hidden');
+            pickerEl?.classList.add('hidden');
         } else {
             launchBtn.classList.add('hidden');
+            pickerEl?.classList.remove('hidden');
         }
     }
 
@@ -1852,6 +1855,16 @@ document.getElementById('btn-intercept-purpose-submit')?.addEventListener('click
     document.getElementById('intercept-purpose-granted')?.classList.remove('hidden');
     notifyNative({ type: 'interceptChoice', choice: 'purpose', sourceApp: currentInterceptApp });
     loadAllData().catch(() => {});
+});
+
+document.getElementById('btn-intercept-launch-app')?.addEventListener('click', () => {
+    setTimeout(() => closeIntercept(), 250);
+});
+
+document.querySelectorAll('.intercept-app-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+        setTimeout(() => closeIntercept(), 250);
+    });
 });
 
 document.getElementById('btn-intercept-purpose-dashboard')?.addEventListener('click', () => {

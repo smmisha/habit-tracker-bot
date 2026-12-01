@@ -1222,6 +1222,41 @@ textarea:focus, .form-input:focus, .form-select:focus {
     color: #dfe6e9;
 }
 
+.intercept-app-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.intercept-app-picker-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.intercept-app-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.intercept-app-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 9px 6px;
+    border-radius: 10px;
+    background: rgba(96, 239, 255, 0.1);
+    border: 1px solid rgba(96, 239, 255, 0.32);
+    color: #74b9ff;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .intercept-panel {
     display: flex;
     flex-direction: column;

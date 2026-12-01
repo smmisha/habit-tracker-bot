@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Стили -->
-    <link rel="stylesheet" href="style.css?v=20261201-9">
+    <link rel="stylesheet" href="style.css?v=20261201-10">
     <!-- Telegram WebApp JS SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Chart.js для графиков -->
@@ -540,8 +540,22 @@
                 <p class="intercept-result-msg">Сделай только то, что написал, и не открывай ленту.</p>
                 <div class="intercept-actions">
                     <a id="btn-intercept-launch-app" href="#" target="_blank" rel="noopener" class="btn btn-primary hidden" style="text-decoration: none;">
-                        ↗️ Перейти в приложение
+                        ↩️ Назад в приложение
                     </a>
+                    <div id="intercept-purpose-app-picker" class="intercept-app-picker">
+                        <span class="intercept-app-picker-label">↩️ Назад в приложение:</span>
+                        <div class="intercept-app-grid">
+                            <a href="tg://resolve" target="_blank" rel="noopener" class="intercept-app-chip">Telegram</a>
+                            <a href="https://www.instagram.com/" target="_blank" rel="noopener" class="intercept-app-chip">Instagram</a>
+                            <a href="https://www.tiktok.com/" target="_blank" rel="noopener" class="intercept-app-chip">TikTok</a>
+                            <a href="https://www.youtube.com/" target="_blank" rel="noopener" class="intercept-app-chip">YouTube</a>
+                            <a href="https://x.com/" target="_blank" rel="noopener" class="intercept-app-chip">X</a>
+                            <a href="https://www.threads.net/" target="_blank" rel="noopener" class="intercept-app-chip">Threads</a>
+                            <a href="https://apps.apple.com/" target="_blank" rel="noopener" class="intercept-app-chip">App Store</a>
+                            <a href="https://duckduckgo.com/" target="_blank" rel="noopener" class="intercept-app-chip">DuckDuckGo</a>
+                            <a href="https://www.google.com/" target="_blank" rel="noopener" class="intercept-app-chip">Safari</a>
+                        </div>
+                    </div>
                     <button type="button" class="btn btn-secondary" id="btn-intercept-purpose-dashboard">
                         📊 Закрыть и вернуться в трекер
                     </button>
@@ -585,6 +599,6 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Логика работы приложения -->
-    <script src="js/app.js?v=20261201-9"></script>
+    <script src="js/app.js?v=20261201-10"></script>
 </body>
 </html>
