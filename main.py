@@ -36,7 +36,7 @@ from handlers.journal import router as journal_router
 from handlers.recovery import router as recovery_router
 from services.userbot_client import userbot
 from services.scheduler import setup_scheduler, scheduler
-from services import recovery_tasks, relapse_stats, sos_cards, user_plans
+from services import recovery_tasks, relapse_stats, sos_cards, user_plans, app_auth
 
 async def set_commands(bot: Bot):
     """Настройка команд меню бота"""
@@ -44,6 +44,7 @@ async def set_commands(bot: Bot):
         BotCommand(command="start", description="🏠 Главное меню"),
         BotCommand(command="covenant", description="📜 Соглашение совести"),
         BotCommand(command="panic", description="🆘 SOS / Духовная помощь"),
+        BotCommand(command="app", description="📱 Подключить iPhone (PurePath)"),
         BotCommand(command="settings", description="⚙️ Настройки"),
         BotCommand(command="cancel", description="❌ Отменить операцию")
     ]
@@ -207,10 +208,23 @@ def validate_telegram_init_data(init_data: str, bot_token: str) -> dict | None:
         logger.warning(f"Ошибка при валидации initData Telegram: {e}")
         return None
 
+def _extract_app_token(request: web.Request) -> str | None:
+    token = request.headers.get("X-App-Token")
+    if token and token.strip():
+        return token.strip()
+    auth_header = request.headers.get("Authorization", "").strip()
+    if auth_header.lower().startswith("bearer "):
+        bearer = auth_header[7:].strip()
+        if bearer:
+            return bearer
+    return None
+
+
 def extract_authenticated_user_id(request: web.Request) -> tuple[int | None, web.Response | None]:
     """
-    Определяет пользователя только по подписанному Telegram initData
-    из заголовка X-Telegram-Init-Data. user_id из query и тела запроса игнорируется.
+    Определяет пользователя по подписанному Telegram initData (X-Telegram-Init-Data)
+    либо по подписанному токену приложения PurePath (X-App-Token / Bearer).
+    user_id из query и тела запроса игнорируется.
 
     Возвращает (user_id, None) при успехе или (None, 401 Response).
     """
@@ -221,6 +235,11 @@ def extract_authenticated_user_id(request: web.Request) -> tuple[int | None, web
         user_id = int(user_info.get("id"))
     except (AttributeError, ValueError, TypeError):
         user_id = 0
+
+    if user_id <= 0:
+        app_token = _extract_app_token(request)
+        if app_token:
+            user_id = app_auth.validate_app_token(app_token, settings.bot_token) or 0
 
     if user_id <= 0:
         return None, web.json_response({"error": AUTH_ERROR_TEXT}, status=401)
@@ -250,7 +269,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261126-1")
+    raise web.HTTPFound("/webapp/index.html?v=20261201-1")
 
 async def handle_api_stats(request):
     """API получения статистики пользователя для WebApp"""
@@ -872,6 +891,53 @@ async def handle_api_spiritual_reflection(request):
         "feedback": feedback_msg
     })
 
+async def handle_api_intercept_choice(request):
+    """Фиксирует осознанный выбор на стоп-экране PurePath и возвращает личные планы пользователя"""
+    user_id, err_resp = extract_authenticated_user_id(request)
+    if err_resp:
+        return err_resp
+
+    try:
+        data = await request.json()
+    except (ValueError, TypeError, KeyError):
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+
+    if not isinstance(data, dict):
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+
+    choice = str(data.get("choice", "")).strip()
+    source_app = str(data.get("source_app", "")).strip()[:64]
+    if choice not in {"god", "satan_prompt", "satan_stop"}:
+        return web.json_response({"error": "Invalid choice"}, status=400)
+
+    async with db_helper.session_factory() as session:
+        user = await session.get(User, user_id)
+        if not user:
+            return web.json_response({"error": "User not found"}, status=404)
+
+        user.consecutive_missed_checkins = 0
+        await session.commit()
+        plans = user_plans.plans_payload(await user_plans.get_plans(session, user_id))
+
+    if choice == "god":
+        message = (
+            "Ты выбрал верность Иегове и защитил чистоту сердца. "
+            "Не возвращайся к ленте — переключись на полезное дело."
+        )
+    elif choice == "satan_stop":
+        message = "Хорошо, что остановился прямо сейчас. Выбери духовную помощь и убери источник."
+    else:
+        message = "Ты ещё не сорвался. Остановись прямо сейчас — одна минута иллюзии не стоит чистой совести."
+
+    logger.info(f"PurePath intercept choice={choice} app={source_app or '-'} user={user_id}")
+    return web.json_response({
+        "success": True,
+        "choice": choice,
+        "message": message,
+        "plans": plans,
+    })
+
+
 def create_web_app() -> web.Application:
     """Собирает маршруты API и статику WebApp (тесты используют это же приложение)"""
     app = web.Application(middlewares=[no_cache_webapp_middleware])
@@ -890,6 +956,7 @@ def create_web_app() -> web.Application:
         web.post("/api/relapse", handle_api_log_relapse),
         web.post("/api/initiate_relapse", handle_api_log_relapse),
         web.post("/api/panic", handle_api_manage_panic),
+        web.post("/api/intercept_choice", handle_api_intercept_choice),
         web.post("/api/accept_covenant", handle_api_accept_covenant)
     ])
     

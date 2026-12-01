@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Стили -->
-    <link rel="stylesheet" href="style.css?v=20261126-1">
+    <link rel="stylesheet" href="style.css?v=20261201-1">
     <!-- Telegram WebApp JS SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Chart.js для графиков -->
@@ -22,6 +22,20 @@
             <h1 class="glow-text" id="header-title">HABIT TRACKER</h1>
             <p class="subtitle" id="header-subtitle">Загрузка аналитики...</p>
         </header>
+
+        <!-- Подключение iPhone-приложения PurePath (показывается вне Telegram без токена) -->
+        <section class="dashboard-section glass hidden" id="app-pairing-card">
+            <h2 class="section-title">📱 Подключить PurePath</h2>
+            <p class="sos-text">Введи личный токен из команды <code>/app</code> в Telegram-боте, чтобы синхронизировать счётчик, планы и SOS с ботом.</p>
+            <div class="form-group" style="margin-bottom: 10px;">
+                <input type="text" id="app-token-input" class="form-input" placeholder="pp1...." autocomplete="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <div id="app-pairing-error" class="reflection-feedback is-warning hidden"></div>
+            <button type="button" class="btn btn-primary" id="btn-save-app-token">
+                <span class="btn-text">Подключить профиль</span>
+                <span class="spinner hidden"></span>
+            </button>
+        </section>
 
         <!-- ВКЛАДКА 1: ДАШБОРД -->
         <div id="tab-dashboard" class="tab-content active">
@@ -75,10 +89,15 @@
             </div>
 
             <!-- Соглашение о духовной чистоте (Постоянный Манифест) -->
-            <div style="margin-bottom: 15px; text-align: center;">
+            <div style="margin-bottom: 12px; text-align: center;">
                 <a href="purity_covenant_jw_v2.html?mode=manifest&from=app&v=20261126-1" class="btn btn-outline" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; padding: 10px 18px; border-color: rgba(162, 155, 254, 0.4); color: #a29bfe; text-decoration: none; border-radius: 12px; width: 100%; box-sizing: border-box; background: rgba(162, 155, 254, 0.06);">
                     📜 <span>Моё соглашение о чистоте перед Иеговой</span>
                 </a>
+            </div>
+            <div style="margin-bottom: 15px; text-align: center;">
+                <button type="button" id="btn-open-intercept-screen" class="btn btn-outline" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; padding: 10px 18px; border-color: rgba(0, 255, 135, 0.35); color: #55efc4; border-radius: 12px; width: 100%; box-sizing: border-box; background: rgba(0, 255, 135, 0.06);">
+                    🛡️ <span>Стоп-экран защиты (PurePath)</span>
+                </button>
             </div>
 
             <!-- Сетка календаря (GitHub style) -->
@@ -459,10 +478,48 @@
         </nav>
     </div>
 
+    <!-- Полноэкранный стоп-экран PurePath (без кнопки «Отмена») -->
+    <div id="intercept-overlay" class="intercept-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="intercept-title">
+        <div class="intercept-card glass">
+            <div class="intercept-badge" id="intercept-source-badge">🛡️ СТОП-ЭКРАН • PUREPATH</div>
+            <h2 class="intercept-title" id="intercept-title">Кому ты сейчас служишь?</h2>
+            <p class="intercept-subtitle" id="intercept-subtitle">Остановись на секунду до того, как пролистаешь ленту. Выбор — прямо сейчас.</p>
+
+            <div class="intercept-actions" id="intercept-main-actions">
+                <button type="button" class="btn intercept-btn-god" id="btn-intercept-god">
+                    🙏 Я поклоняюсь Богу
+                </button>
+                <button type="button" class="btn intercept-btn-satan" id="btn-intercept-satan">
+                    ⚠️ Я поклоняюсь Сатане
+                </button>
+            </div>
+
+            <!-- Результат выбора «Я поклоняюсь Богу» -->
+            <div id="intercept-god-result" class="intercept-panel hidden">
+                <p class="intercept-result-msg" id="intercept-god-message"></p>
+                <div id="intercept-plans-box" class="intercept-plans-box hidden"></div>
+                <div class="intercept-actions">
+                    <button type="button" class="btn btn-primary" id="btn-intercept-to-spiritual">📖 Открыть духовное подкрепление</button>
+                    <button type="button" class="btn btn-secondary" id="btn-intercept-to-dashboard">📊 Закрыть и перейти в трекер</button>
+                </div>
+            </div>
+
+            <!-- Предупреждение при выборе «Я поклоняюсь Сатане» -->
+            <div id="intercept-satan-warning" class="intercept-panel intercept-warning-box hidden">
+                <p class="intercept-warning-title">Остановись и подумай</p>
+                <p class="intercept-result-msg">Ты действительно хочешь променять чистую совесть перед Иеговой на несколько секунд иллюзии? Прямо сейчас ты ещё чист.</p>
+                <div class="intercept-actions">
+                    <button type="button" class="btn btn-success" id="btn-intercept-satan-stop">✋ Остановиться сейчас и открыть SOS</button>
+                    <button type="button" class="btn btn-danger" id="btn-intercept-satan-relapse">⚠️ Я уже сорвался — записать честно</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Компонент всплывающих уведомлений (Toast) -->
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Логика работы приложения -->
-    <script src="js/app.js?v=20261126-1"></script>
+    <script src="js/app.js?v=20261201-1"></script>
 </body>
 </html>
