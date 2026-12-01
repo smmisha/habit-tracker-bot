@@ -1,0 +1,81 @@
+name: Build PurePath iOS
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios-build:
+    name: Build PurePath IPA on macOS
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Validate Safari Content Blocker JSON
+        working-directory: ios
+        run: |
+          python3 - <<'PY'
+          import json
+          with open("PurePathBlocker/blockerList.json", "r", encoding="utf-8") as f:
+              rules = json.load(f)
+          assert isinstance(rules, list) and len(rules) > 0
+          for i, rule in enumerate(rules):
+              assert "trigger" in rule and "url-filter" in rule["trigger"], f"Rule {i} missing url-filter"
+              pat = rule["trigger"]["url-filter"]
+              pat.encode("ascii")
+              # WebKit Content Blocker allows unescaped '$' only at the very end
+              for idx, ch in enumerate(pat[:-1]):
+                  assert not (ch == "$" and (idx == 0 or pat[idx - 1] != "\\")), f"Rule {i} has non-trailing $"
+              assert rule.get("action", {}).get("type") in {"block", "block-cookies", "css-display-none", "ignore-previous-rules", "make-https"}
+          print(f"Validated {len(rules)} Safari content blocker rules.")
+          PY
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate --spec project.yml
+
+      - name: Build iPhone simulator app
+        working-directory: ios
+        run: >-
+          xcodebuild -project PurePath.xcodeproj -scheme PurePath
+          -configuration Release -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/PurePathSimulator"
+          CODE_SIGNING_ALLOWED=NO build
+
+      - name: Build unsigned iPhone app
+        working-directory: ios
+        run: >-
+          xcodebuild -project PurePath.xcodeproj -scheme PurePath
+          -configuration Release -sdk iphoneos
+          -destination 'generic/platform=iOS'
+          -derivedDataPath "$RUNNER_TEMP/PurePathDevice"
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+
+      - name: Package unsigned IPA for iReSign
+        run: |
+          mkdir -p "$RUNNER_TEMP/PurePathIPA/Payload"
+          ditto "$RUNNER_TEMP/PurePathDevice/Build/Products/Release-iphoneos/PurePath.app" \
+            "$RUNNER_TEMP/PurePathIPA/Payload/PurePath.app"
+          test -d "$RUNNER_TEMP/PurePathIPA/Payload/PurePath.app/PlugIns/PurePathBlocker.appex"
+          cd "$RUNNER_TEMP/PurePathIPA"
+          ditto -c -k --sequesterRsrc --keepParent Payload "$RUNNER_TEMP/PurePath-iPhone-unsigned.ipa"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PurePath-iPhone-unsigned-IPA
+          path: ${{ runner.temp }}/PurePath-iPhone-unsigned.ipa
+          if-no-files-found: error

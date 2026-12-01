@@ -42,11 +42,53 @@ function hapticNotification(type = 'success') {
     }
 }
 
-// Обертка над fetch для автоматической передачи Telegram initData в заголовках
+// Управление токеном приложения PurePath (для работы на iPhone вне Telegram)
+const APP_TOKEN_STORAGE_KEY = 'purepath_app_token';
+
+function getAppToken() {
+    if (typeof window.__PUREPATH_TOKEN__ === 'string' && window.__PUREPATH_TOKEN__.trim()) {
+        return window.__PUREPATH_TOKEN__.trim();
+    }
+    try {
+        return (localStorage.getItem(APP_TOKEN_STORAGE_KEY) || '').trim();
+    } catch (e) {
+        return '';
+    }
+}
+
+function setAppToken(token) {
+    const clean = (token || '').trim();
+    window.__PUREPATH_TOKEN__ = clean;
+    try {
+        if (clean) {
+            localStorage.setItem(APP_TOKEN_STORAGE_KEY, clean);
+        } else {
+            localStorage.removeItem(APP_TOKEN_STORAGE_KEY);
+        }
+    } catch (e) {
+        console.debug('localStorage skipped:', e);
+    }
+    notifyNative({ type: clean ? 'saveToken' : 'clearToken', token: clean });
+}
+
+function notifyNative(payload) {
+    try {
+        window.webkit?.messageHandlers?.purepath?.postMessage(payload);
+    } catch (e) {
+        console.debug('Native bridge skipped:', e);
+    }
+}
+
+// Обертка над fetch для автоматической передачи Telegram initData или PurePath токена в заголовках
 async function apiFetch(url, options = {}) {
     const headers = options.headers ? { ...options.headers } : {};
     if (tg && tg.initData) {
         headers['X-Telegram-Init-Data'] = tg.initData;
+    } else {
+        const appToken = getAppToken();
+        if (appToken) {
+            headers['X-App-Token'] = appToken;
+        }
     }
     return fetch(url, { ...options, headers });
 }
@@ -245,15 +287,23 @@ function checkDefaultTab() {
 
 // Загрузка всей статистики и данных с бэкенда
 async function loadAllData() {
+    const pairingCard = document.getElementById('app-pairing-card');
     try {
-        // Вне Telegram подписи нет, поэтому запрашивать личные данные незачем
-        const response = tg?.initData ? await apiFetch('/api/stats') : null;
+        const hasAuth = Boolean((tg && tg.initData) || getAppToken());
+        const response = hasAuth ? await apiFetch('/api/stats') : null;
         if (!response || response.status === 401) {
+            if (!tg?.initData) {
+                pairingCard?.classList.remove('hidden');
+                document.getElementById('header-subtitle').textContent = 'Подключите профиль через команду /app в боте';
+                document.getElementById('daily-quote').textContent = 'После ввода токена из /app все данные синхронизируются с Telegram.';
+                return;
+            }
             document.getElementById('header-subtitle').textContent = NO_ACCESS_TEXT;
             document.getElementById('daily-quote').textContent = 'Личные данные видны только вам и только из Telegram.';
             showToast(NO_ACCESS_TEXT, 'error');
             return;
         }
+        pairingCard?.classList.add('hidden');
         if (!response.ok) {
             throw new Error(`Ошибка: ${response.status}`);
         }
@@ -421,9 +471,14 @@ function renderBars(listId, rows, total) {
 
 // Планы «если…, то…» и причины «Ради чего»
 const MAX_PLANS_PER_KIND = 5;
+let cachedPlans = { if_then: [], reason: [] };
 
 function renderPlans(plans) {
     if (!plans) return;
+    cachedPlans = {
+        if_then: Array.isArray(plans.if_then) ? plans.if_then : [],
+        reason: Array.isArray(plans.reason) ? plans.reason : []
+    };
     document.querySelectorAll('.plan-group').forEach(group => {
         const items = plans[group.dataset.kind] || [];
         const list = group.querySelector('.plan-list');
@@ -1549,10 +1604,252 @@ document.addEventListener('click', (e) => {
     }
 });
 
+// --- PUREPATH: ПОДКЛЮЧЕНИЕ И СТОП-ЭКРАН ---
+let currentInterceptApp = '';
+
+function parseInterceptContext() {
+    const hash = window.location.hash || '';
+    const params = new URLSearchParams(window.location.search);
+    if (hash.startsWith('#intercept')) {
+        const qIdx = hash.indexOf('?');
+        const hp = qIdx >= 0 ? new URLSearchParams(hash.slice(qIdx + 1)) : null;
+        return { active: true, app: (hp?.get('app') || params.get('app') || '').trim() };
+    }
+    if (params.get('mode') === 'intercept') {
+        return { active: true, app: (params.get('app') || '').trim() };
+    }
+    return { active: false, app: '' };
+}
+
+function renderInterceptPlans(plans) {
+    const box = document.getElementById('intercept-plans-box');
+    if (!box) return;
+    const ifThen = plans?.if_then || [];
+    const reasons = plans?.reason || [];
+    box.innerHTML = '';
+
+    if (ifThen.length === 0 && reasons.length === 0) {
+        box.classList.add('hidden');
+        return;
+    }
+
+    if (ifThen.length > 0) {
+        const div = document.createElement('div');
+        div.className = 'intercept-plan-item';
+        const strong = document.createElement('strong');
+        strong.textContent = 'Мой план «если…, то…»';
+        const span = document.createElement('span');
+        span.textContent = ifThen[0].text;
+        div.append(strong, span);
+        box.appendChild(div);
+    }
+
+    if (reasons.length > 0) {
+        const div = document.createElement('div');
+        div.className = 'intercept-plan-item';
+        const strong = document.createElement('strong');
+        strong.textContent = 'Ради чего';
+        const span = document.createElement('span');
+        span.textContent = reasons[0].text;
+        div.append(strong, span);
+        box.appendChild(div);
+    }
+
+    box.classList.remove('hidden');
+}
+
+function openIntercept(sourceApp = '') {
+    currentInterceptApp = (sourceApp || '').trim();
+    const overlay = document.getElementById('intercept-overlay');
+    if (!overlay) return;
+
+    const badge = document.getElementById('intercept-source-badge');
+    if (badge) {
+        badge.textContent = currentInterceptApp
+            ? `🛡️ ПЕРЕХВАТ: ${currentInterceptApp.toUpperCase()}`
+            : '🛡️ СТОП-ЭКРАН • PUREPATH';
+    }
+
+    document.getElementById('intercept-main-actions')?.classList.remove('hidden');
+    document.getElementById('intercept-god-result')?.classList.add('hidden');
+    document.getElementById('intercept-satan-warning')?.classList.add('hidden');
+    overlay.classList.remove('hidden');
+}
+
+function closeIntercept() {
+    document.getElementById('intercept-overlay')?.classList.add('hidden');
+    if ((window.location.hash || '').startsWith('#intercept')) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+}
+
+async function sendInterceptChoice(choice) {
+    const hasAuth = Boolean((tg && tg.initData) || getAppToken());
+    if (!hasAuth) {
+        return {
+            success: true,
+            plans: cachedPlans,
+            message: choice === 'god'
+                ? 'Ты выбрал верность Иегове и защитил чистоту сердца. Закрой соцсеть и переключись на полезное дело.'
+                : 'Остановись прямо сейчас — одна минута иллюзии не стоит чистой совести.'
+        };
+    }
+
+    try {
+        const resp = await apiFetch('/api/intercept_choice', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ choice, source_app: currentInterceptApp })
+        });
+        if (resp.ok) {
+            return await resp.json();
+        }
+    } catch (e) {
+        console.error('Intercept choice error:', e);
+    }
+    return null;
+}
+
+document.getElementById('btn-open-intercept-screen')?.addEventListener('click', () => {
+    openIntercept('');
+});
+
+document.getElementById('btn-intercept-god')?.addEventListener('click', async () => {
+    hapticNotification('success');
+    const data = await sendInterceptChoice('god');
+    const msgEl = document.getElementById('intercept-god-message');
+    if (msgEl) {
+        msgEl.textContent = data?.message || 'Ты выбрал верность Иегове и защитил чистоту сердца. Закрой ленту и переключись на полезное дело.';
+    }
+    renderInterceptPlans(data?.plans || cachedPlans);
+    document.getElementById('intercept-main-actions')?.classList.add('hidden');
+    document.getElementById('intercept-satan-warning')?.classList.add('hidden');
+    document.getElementById('intercept-god-result')?.classList.remove('hidden');
+    notifyNative({ type: 'interceptChoice', choice: 'god', sourceApp: currentInterceptApp });
+});
+
+document.getElementById('btn-intercept-satan')?.addEventListener('click', async () => {
+    hapticNotification('warning');
+    document.getElementById('intercept-main-actions')?.classList.add('hidden');
+    document.getElementById('intercept-god-result')?.classList.add('hidden');
+    document.getElementById('intercept-satan-warning')?.classList.remove('hidden');
+    await sendInterceptChoice('satan_prompt');
+});
+
+document.getElementById('btn-intercept-to-dashboard')?.addEventListener('click', () => {
+    closeIntercept();
+    switchTab('dashboard');
+});
+
+document.getElementById('btn-intercept-to-spiritual')?.addEventListener('click', () => {
+    closeIntercept();
+    switchTab('sos');
+    document.getElementById('sos-start-screen')?.classList.add('hidden');
+    document.getElementById('sos-dynamic-content')?.classList.add('hidden');
+    document.getElementById('panic-relapse-section')?.classList.add('hidden');
+    document.getElementById('sos-spiritual-content')?.classList.remove('hidden');
+    document.getElementById('spiritual-step-select')?.classList.remove('hidden');
+    document.getElementById('spiritual-step-study')?.classList.add('hidden');
+    document.getElementById('spiritual-step-round2')?.classList.add('hidden');
+    document.getElementById('spiritual-step-partner')?.classList.add('hidden');
+    updateBackButton();
+});
+
+document.getElementById('btn-intercept-satan-stop')?.addEventListener('click', async () => {
+    hapticNotification('success');
+    await sendInterceptChoice('satan_stop');
+    closeIntercept();
+    switchTab('sos');
+    document.getElementById('btn-start-sos')?.click();
+});
+
+document.getElementById('btn-intercept-satan-relapse')?.addEventListener('click', () => {
+    closeIntercept();
+    switchTab('sos');
+    relapseSource = 'panic';
+    const triggerSelect = document.getElementById('relapse-trigger');
+    if (triggerSelect) {
+        triggerSelect.value = 'Искушение в интернете';
+    }
+    document.getElementById('other-trigger-group')?.classList.add('hidden');
+    document.getElementById('panic-relapse-section')?.classList.remove('hidden');
+    document.getElementById('relapse-form')?.classList.remove('hidden');
+    updateBackButton();
+});
+
+document.getElementById('btn-save-app-token')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-save-app-token');
+    const input = document.getElementById('app-token-input');
+    const errEl = document.getElementById('app-pairing-error');
+    const rawToken = (input?.value || '').trim();
+
+    errEl?.classList.add('hidden');
+    if (!rawToken) {
+        if (errEl) {
+            errEl.textContent = 'Вставь токен из команды /app в Telegram-боте.';
+            errEl.classList.remove('hidden');
+        }
+        return;
+    }
+
+    btn.disabled = true;
+    btn.querySelector('.spinner')?.classList.remove('hidden');
+    btn.querySelector('.btn-text').textContent = 'Проверка...';
+
+    try {
+        const resp = await fetch('/api/stats', {
+            headers: { 'X-App-Token': rawToken }
+        });
+        if (!resp.ok) {
+            if (errEl) {
+                errEl.textContent = resp.status === 401
+                    ? 'Токен не подошёл. Проверь команду /app в боте.'
+                    : `Ошибка сервера (${resp.status}).`;
+                errEl.classList.remove('hidden');
+            }
+            return;
+        }
+        setAppToken(rawToken);
+        if (input) input.value = '';
+        showToast('PurePath подключён к боту!', 'success');
+        await loadAllData();
+    } catch (e) {
+        console.error('Pairing check error:', e);
+        if (errEl) {
+            errEl.textContent = 'Не удалось подключиться к серверу.';
+            errEl.classList.remove('hidden');
+        }
+    } finally {
+        btn.disabled = false;
+        btn.querySelector('.spinner')?.classList.add('hidden');
+        btn.querySelector('.btn-text').textContent = 'Подключить профиль';
+    }
+});
+
+window.PurePath = {
+    openIntercept,
+    closeIntercept,
+    setToken(token) {
+        setAppToken(token);
+        loadAllData();
+    }
+};
+
+window.addEventListener('hashchange', () => {
+    const ctx = parseInterceptContext();
+    if (ctx.active) {
+        openIntercept(ctx.app);
+    }
+});
+
 // Запуск при загрузке страницы
 document.addEventListener('DOMContentLoaded', () => {
     checkDefaultTab();
     loadAllData();
     initHomeScreenShortcut();
     updateBackButton();
+    const ctx = parseInterceptContext();
+    if (ctx.active) {
+        openIntercept(ctx.app);
+    }
 });

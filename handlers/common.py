@@ -12,6 +12,7 @@ from database.db_helper import db_helper
 from database.models import User
 from keyboards.inline import get_settings_keyboard
 from handlers.checkin import send_unmarked_days_prompt
+from services.app_auth import generate_app_token
 from services.day_report import add_missed_days_for_pause
 from utils.states import Form
 
@@ -142,6 +143,32 @@ async def process_resume_from_pause(callback: CallbackQuery):
         reply_markup=get_mini_app_keyboard()
     )
     await send_unmarked_days_prompt(callback.message, callback.from_user.id)
+
+@router.message(Command("app"))
+async def cmd_app_connect(message: Message, state: FSMContext):
+    """Выдаёт личный токен для подключения iPhone-приложения PurePath к общей базе бота"""
+    await state.clear()
+    user_id = message.from_user.id
+    async with db_helper.session_factory() as session:
+        user = await session.get(User, user_id)
+        if not user:
+            await message.answer("Сначала нажми /start, чтобы создать профиль, а затем снова вызови /app.")
+            return
+
+    token = generate_app_token(user_id, settings.bot_token)
+    base_url = settings.webapp_base_url.rstrip("/")
+    await message.answer(
+        "📱 <b>Подключение iPhone-приложения PurePath</b>\n\n"
+        "Этот токен связывает приложение на iPhone с твоим стриком, планами и SOS в этом боте.\n\n"
+        "<b>1. Токен доступа (нажми, чтобы скопировать):</b>\n"
+        f"<code>{token}</code>\n\n"
+        "<b>2. Адрес сервера (уже вшит по умолчанию):</b>\n"
+        f"<code>{html.escape(base_url)}</code>\n\n"
+        "<b>3. URL для iOS «Команды → Автоматизация»:</b>\n"
+        "<code>purepath://intercept</code>\n\n"
+        "⚠️ Никому не пересылай этот токен — по нему открывается твой личный профиль.",
+    )
+
 
 @router.message(Command("covenant"))
 async def cmd_covenant(message: Message, state: FSMContext):

@@ -1094,4 +1094,139 @@ textarea:focus, .form-input:focus, .form-select:focus {
     color: var(--accent-green);
 }
 
+/* Полноэкранный стоп-экран PurePath */
+.intercept-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: radial-gradient(circle at top, rgba(24, 30, 44, 0.98), #07080d 75%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(18px + env(safe-area-inset-top)) 16px calc(22px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.intercept-overlay.hidden {
+    display: none !important;
+}
+
+.intercept-card {
+    width: 100%;
+    max-width: 440px;
+    border-radius: 20px;
+    padding: 24px 20px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(18, 22, 32, 0.94);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.intercept-badge {
+    align-self: flex-start;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    color: #55efc4;
+    background: rgba(0, 255, 135, 0.1);
+    border: 1px solid rgba(0, 255, 135, 0.28);
+    border-radius: 999px;
+    padding: 5px 11px;
+}
+
+.intercept-title {
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.2;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.intercept-subtitle {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+.intercept-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.intercept-btn-god {
+    background: linear-gradient(135deg, #00b894, #00e676);
+    color: #0b1610;
+    font-weight: 700;
+    font-size: 15px;
+    min-height: 52px;
+    border: none;
+    box-shadow: 0 10px 26px rgba(0, 230, 118, 0.24);
+}
+
+.intercept-btn-satan {
+    background: rgba(255, 71, 87, 0.1);
+    color: #ff8a95;
+    border: 1px solid rgba(255, 71, 87, 0.35);
+    font-weight: 600;
+    font-size: 14px;
+    min-height: 46px;
+}
+
+.intercept-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 6px;
+}
+
+.intercept-warning-box {
+    background: rgba(255, 71, 87, 0.1);
+    border: 1px solid rgba(255, 71, 87, 0.35);
+    border-radius: 14px;
+    padding: 14px;
+}
+
+.intercept-warning-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: #ff8a95;
+}
+
+.intercept-result-msg {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.48;
+    color: #edf2f7;
+}
+
+.intercept-plans-box {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #dfe6e9;
+}
+
+.intercept-plan-item strong {
+    color: #55efc4;
+    display: block;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    margin-bottom: 2px;
+}
+
 
