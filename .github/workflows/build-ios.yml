@@ -71,6 +71,7 @@ jobs:
           ditto "$RUNNER_TEMP/PurePathDevice/Build/Products/Release-iphoneos/PurePath.app" \
             "$RUNNER_TEMP/PurePathIPA/Payload/PurePath.app"
           test -d "$RUNNER_TEMP/PurePathIPA/Payload/PurePath.app/PlugIns/PurePathBlocker.appex"
+          test -f "$RUNNER_TEMP/PurePathIPA/Payload/PurePath.app/Assets.car"
           cd "$RUNNER_TEMP/PurePathIPA"
           ditto -c -k --sequesterRsrc --keepParent Payload "$RUNNER_TEMP/PurePath-iPhone-unsigned.ipa"
 
