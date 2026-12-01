@@ -17,7 +17,7 @@ permissions:
 jobs:
   ios-build:
     name: Build PurePath IPA on macOS
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
 
@@ -46,15 +46,6 @@ jobs:
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate --spec project.yml
-
-      - name: Build iPhone simulator app
-        working-directory: ios
-        run: >-
-          xcodebuild -project PurePath.xcodeproj -scheme PurePath
-          -configuration Release -sdk iphonesimulator
-          -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath "$RUNNER_TEMP/PurePathSimulator"
-          CODE_SIGNING_ALLOWED=NO build
 
       - name: Build unsigned iPhone app
         working-directory: ios
