@@ -292,6 +292,28 @@ class TestPurePathApi(AioHTTPTestCase):
             self.assertIn(valid_reason, entries[0].content)
             self.assertIn("Instagram", entries[0].content)
 
+        # Второй вход по делу в тот же день + обычная заметка в Дневник не перезаписывают и не ломают друг друга
+        ok_resp2 = await self.client.request(
+            "POST",
+            "/api/intercept_choice",
+            headers={"X-App-Token": self.app_token},
+            json={"choice": "purpose", "source_app": "Telegram", "reason": "Проверить сообщение от брата по служению"},
+        )
+        self.assertEqual(ok_resp2.status, 200)
+
+        journal_resp = await self.client.request(
+            "POST",
+            "/api/journal",
+            headers={"X-App-Token": self.app_token},
+            json={"content": "Обычная дневная заметка о своём состоянии и молитве"},
+        )
+        self.assertEqual(journal_resp.status, 200)
+
+        stats_resp = await self.client.request("GET", "/api/stats", headers={"X-App-Token": self.app_token})
+        self.assertEqual(stats_resp.status, 200)
+        stats_data = await stats_resp.json()
+        self.assertEqual(len(stats_data["journal_history"]), 3)
+
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

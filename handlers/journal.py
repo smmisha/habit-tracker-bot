@@ -22,7 +22,7 @@ async def cmd_journal_menu(message: Message, state: FSMContext):
         result = await session.execute(
             select(JournalEntry)
             .where(JournalEntry.user_id == user_id)
-            .order_by(desc(JournalEntry.entry_date))
+            .order_by(desc(JournalEntry.entry_date), desc(JournalEntry.id))
             .limit(1)
         )
         last_entry = result.scalar_one_or_none()

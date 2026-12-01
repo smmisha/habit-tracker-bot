@@ -463,8 +463,8 @@ async def handle_api_stats(request):
         journal_result = await session.execute(
             select(JournalEntry)
             .where(JournalEntry.user_id == user_id)
-            .order_by(desc(JournalEntry.entry_date))
-            .limit(5)
+            .order_by(desc(JournalEntry.entry_date), desc(JournalEntry.id))
+            .limit(15)
         )
         journal_history = [
             {
@@ -525,13 +525,20 @@ async def handle_api_save_journal(request):
     
     today_date = date.today()
     
+    from sqlalchemy import desc
     async with db_helper.session_factory() as session:
         result = await session.execute(
-            select(JournalEntry).where(
-                and_(JournalEntry.user_id == user_id, JournalEntry.entry_date == today_date)
+            select(JournalEntry)
+            .where(
+                and_(
+                    JournalEntry.user_id == user_id,
+                    JournalEntry.entry_date == today_date,
+                    ~JournalEntry.content.startswith("🎯 Вход по делу"),
+                )
             )
+            .order_by(desc(JournalEntry.id))
         )
-        entry = result.scalar_one_or_none()
+        entry = result.scalars().first()
         
         if entry:
             entry.content = content
@@ -927,13 +934,20 @@ async def handle_api_spiritual_reflection(request):
     today_date = date.today()
     formatted_block = f"📖 Вывод из статьи «{article_title}»:\n{reflection_text}"
 
+    from sqlalchemy import desc
     async with db_helper.session_factory() as session:
         result = await session.execute(
-            select(JournalEntry).where(
-                and_(JournalEntry.user_id == user_id, JournalEntry.entry_date == today_date)
+            select(JournalEntry)
+            .where(
+                and_(
+                    JournalEntry.user_id == user_id,
+                    JournalEntry.entry_date == today_date,
+                    ~JournalEntry.content.startswith("🎯 Вход по делу"),
+                )
             )
+            .order_by(desc(JournalEntry.id))
         )
-        entry = result.scalar_one_or_none()
+        entry = result.scalars().first()
         if entry:
             combined = f"{entry.content.rstrip()}\n\n{formatted_block}"
             if len(combined) > 2000:
