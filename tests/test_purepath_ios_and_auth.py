@@ -194,6 +194,14 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn('id="btn-intercept-satan-proceed"', html)
         self.assertIn('/shortcut/purepath.shortcut', html)
 
+        main_block = html.split('id="intercept-main-actions"', 1)[1].split("</div>", 1)[0]
+        self.assertIn("Я поклоняюсь Иегове", main_block)
+        self.assertIn('id="btn-intercept-satan"', main_block)
+        self.assertNotIn('id="btn-intercept-purpose"', main_block)
+
+        god_block = html.split('id="intercept-god-result"', 1)[1].split('id="intercept-satan-confirm"', 1)[0]
+        self.assertIn('id="btn-intercept-purpose"', god_block)
+
     async def test_signed_purepath_shortcut_served_with_aea1_header(self):
         resp = await self.client.request("GET", "/shortcut/purepath.shortcut")
         self.assertEqual(resp.status, 200)

@@ -1793,7 +1793,7 @@ document.getElementById('btn-intercept-purpose')?.addEventListener('click', () =
 document.getElementById('btn-intercept-purpose-cancel')?.addEventListener('click', () => {
     hapticImpact('light');
     document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
-    document.getElementById('intercept-main-actions')?.classList.remove('hidden');
+    document.getElementById('intercept-god-result')?.classList.remove('hidden');
 });
 
 document.getElementById('btn-intercept-purpose-submit')?.addEventListener('click', async () => {
