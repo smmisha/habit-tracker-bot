@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261201-6")
+    raise web.HTTPFound("/webapp/index.html?v=20261201-7")
 
 
 ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -336,6 +336,23 @@ async def handle_dns_family_mobileconfig(request):
         headers={
             "Content-Type": "application/x-apple-aspen-config; charset=utf-8",
             "Content-Disposition": 'attachment; filename="purepath-adguard-family.mobileconfig"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+async def handle_purepath_shortcut(request):
+    """Отдаёт подписанный файл команды Apple Shortcuts (AEA1) для импорта в 1 тап"""
+    shortcut_path = os.path.join(os.path.dirname(__file__), "webapp", "PurePath.shortcut")
+    if not os.path.isfile(shortcut_path):
+        return web.json_response({"error": "Shortcut bundle not found"}, status=404)
+    with open(shortcut_path, "rb") as f:
+        data = f.read()
+    return web.Response(
+        body=data,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "Content-Disposition": 'attachment; filename="PurePath.shortcut"',
             "Cache-Control": "no-store",
         },
     )
@@ -1144,6 +1161,7 @@ def create_web_app() -> web.Application:
         web.post("/maintenance", handle_ping),
         web.get("/dashboard", handle_webapp),
         web.get("/dns/adguard-family.mobileconfig", handle_dns_family_mobileconfig),
+        web.get("/shortcut/purepath.shortcut", handle_purepath_shortcut),
         web.get("/api/stats", handle_api_stats),
         web.get("/api/spiritual_help", handle_api_spiritual_help),
         web.post("/api/spiritual_help", handle_api_spiritual_help),

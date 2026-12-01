@@ -192,6 +192,15 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn('id="intercept-satan-confirm"', html)
         self.assertIn('id="btn-intercept-satan-misclick"', html)
         self.assertIn('id="btn-intercept-satan-proceed"', html)
+        self.assertIn('/shortcut/purepath.shortcut', html)
+
+    async def test_signed_purepath_shortcut_served_with_aea1_header(self):
+        resp = await self.client.request("GET", "/shortcut/purepath.shortcut")
+        self.assertEqual(resp.status, 200)
+        self.assertIn("PurePath.shortcut", resp.headers.get("Content-Disposition", ""))
+        raw = await resp.read()
+        self.assertTrue(raw.startswith(b"AEA1"))
+        self.assertGreater(len(raw), 5000)
 
     async def test_intercept_purpose_requires_reason_logs_journal_and_grants_pass(self):
         # Нельзя получить пропуск без авторизации
