@@ -1852,11 +1852,49 @@ window.addEventListener('hashchange', () => {
     }
 });
 
+function initDnsFilterCard() {
+    const setupEl = document.getElementById('dns-filter-setup');
+    const installedEl = document.getElementById('dns-filter-installed');
+    const markBtn = document.getElementById('btn-dns-mark-installed');
+    const reopenBtn = document.getElementById('btn-dns-reopen');
+    if (!setupEl || !installedEl) return;
+
+    const STORAGE_KEY = 'purepath_dns_installed';
+    const applyState = (installed) => {
+        setupEl.classList.toggle('hidden', installed);
+        installedEl.classList.toggle('hidden', !installed);
+    };
+
+    let saved = false;
+    try {
+        saved = localStorage.getItem(STORAGE_KEY) === '1';
+    } catch (_) {}
+    applyState(saved);
+
+    markBtn?.addEventListener('click', () => {
+        try {
+            localStorage.setItem(STORAGE_KEY, '1');
+        } catch (_) {}
+        hapticNotification('success');
+        applyState(true);
+        showToast('Отметка сохранена: DNS-фильтр 18+ активен', 'success');
+    });
+
+    reopenBtn?.addEventListener('click', () => {
+        try {
+            localStorage.removeItem(STORAGE_KEY);
+        } catch (_) {}
+        hapticImpact('light');
+        applyState(false);
+    });
+}
+
 // Запуск при загрузке страницы
 document.addEventListener('DOMContentLoaded', () => {
     checkDefaultTab();
     loadAllData();
     initHomeScreenShortcut();
+    initDnsFilterCard();
     updateBackButton();
     const ctx = parseInterceptContext();
     if (ctx.active) {

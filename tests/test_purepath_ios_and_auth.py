@@ -169,6 +169,20 @@ class TestPurePathApi(AioHTTPTestCase):
             "https://family.adguard-dns.com/dns-query",
         )
 
+    async def test_webapp_has_collapsible_dns_installed_toggle(self):
+        resp_html = await self.client.request("GET", "/webapp/index.html")
+        self.assertEqual(resp_html.status, 200)
+        html = await resp_html.text()
+        self.assertIn('id="dns-filter-setup"', html)
+        self.assertIn('id="btn-dns-mark-installed"', html)
+        self.assertIn('id="dns-filter-installed"', html)
+        self.assertIn('id="btn-dns-reopen"', html)
+
+        resp_js = await self.client.request("GET", "/webapp/js/app.js")
+        self.assertEqual(resp_js.status, 200)
+        js = await resp_js.text()
+        self.assertIn("initDnsFilterCard", js)
+
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
