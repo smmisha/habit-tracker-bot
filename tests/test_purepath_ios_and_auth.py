@@ -203,6 +203,7 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn('id="btn-intercept-mark-verse-read"', html)
         self.assertIn('id="daily-verse-dashboard-card"', html)
         self.assertIn('/shortcut/purepath.shortcut', html)
+        self.assertIn('/shortcut/purepath-timer.shortcut', html)
 
         main_block = html.split('id="intercept-main-actions"', 1)[1].split("</div>", 1)[0]
         self.assertIn("Я поклоняюсь Иегове", main_block)
@@ -213,23 +214,29 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn('id="btn-intercept-purpose"', god_block)
 
     async def test_signed_purepath_shortcut_served_with_aea1_header(self):
-        resp = await self.client.request("GET", "/shortcut/purepath.shortcut")
-        self.assertEqual(resp.status, 200)
-        self.assertIn("application/x-apple-shortcut", resp.headers.get("Content-Type", ""))
-        self.assertIn("PurePath.shortcut", resp.headers.get("Content-Disposition", ""))
-        raw = await resp.read()
-        self.assertTrue(raw.startswith(b"AEA1"))
-        self.assertGreater(len(raw), 5000)
+        for endpoint, fname in [
+            ("/shortcut/purepath.shortcut", "PurePath.shortcut"),
+            ("/shortcut/purepath-timer.shortcut", "PurePathTimer.shortcut"),
+        ]:
+            resp = await self.client.request("GET", endpoint)
+            self.assertEqual(resp.status, 200)
+            self.assertIn("application/x-apple-shortcut", resp.headers.get("Content-Type", ""))
+            self.assertIn(fname, resp.headers.get("Content-Disposition", ""))
+            raw = await resp.read()
+            self.assertTrue(raw.startswith(b"AEA1"))
+            self.assertGreater(len(raw), 5000)
 
     async def test_resolve_app_launch_url_handles_app_store_and_exact_x(self):
         from main import _resolve_app_launch_url, _resolve_app_native_url
 
         self.assertEqual(_resolve_app_launch_url("App Store"), "https://apps.apple.com/")
+        self.assertEqual(_resolve_app_launch_url("Discord"), "https://discord.com/app")
         self.assertEqual(_resolve_app_launch_url("Telegram"), "tg://resolve")
         self.assertEqual(_resolve_app_launch_url("X"), "https://x.com/")
         self.assertIsNone(_resolve_app_launch_url("Firefox"))
 
         self.assertEqual(_resolve_app_native_url("TikTok"), "snssdk1233://")
+        self.assertEqual(_resolve_app_native_url("Discord"), "discord://")
         self.assertEqual(_resolve_app_native_url("Instagram"), "instagram://app")
         self.assertEqual(_resolve_app_native_url("App Store"), "itms-apps://itunes.apple.com/")
         self.assertIsNone(_resolve_app_native_url("Firefox"))
@@ -430,6 +437,26 @@ class TestPurePathApi(AioHTTPTestCase):
             "GET", f"/api/intercept_pass?fmt=session&app=Telegram&token={self.app_token}"
         )
         self.assertEqual(await tg_resp.text(), "ALLOW")
+
+        # Пока пропуск активен — даже таймерный возврат отвечает IGNORE
+        timer_during = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=timer_check&app=YouTube&token={self.app_token}"
+        )
+        self.assertEqual(await timer_during.text(), "IGNORE")
+
+        # Когда пропуск истёк: для YouTube/Instagram/TikTok/Threads/X -> REDIRECT, для Discord/Telegram -> IGNORE
+        from main import _INTERCEPT_PASSES
+        _INTERCEPT_PASSES.clear()
+
+        timer_yt = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=timer_check&app=YouTube&token={self.app_token}"
+        )
+        self.assertEqual(await timer_yt.text(), "REDIRECT")
+
+        timer_dc = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=timer_check&app=Discord&token={self.app_token}"
+        )
+        self.assertEqual(await timer_dc.text(), "IGNORE")
 
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):

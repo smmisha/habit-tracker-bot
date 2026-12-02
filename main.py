@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261202-3")
+    raise web.HTTPFound("/webapp/index.html?v=20261202-4")
 
 
 ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -341,9 +341,8 @@ async def handle_dns_family_mobileconfig(request):
     )
 
 
-async def handle_purepath_shortcut(request):
-    """Отдаёт подписанный файл команды Apple Shortcuts (AEA1) для импорта в 1 тап"""
-    shortcut_path = os.path.join(os.path.dirname(__file__), "webapp", "PurePath.shortcut")
+def _serve_shortcut_file(filename: str) -> web.Response:
+    shortcut_path = os.path.join(os.path.dirname(__file__), "webapp", filename)
     if not os.path.isfile(shortcut_path):
         return web.json_response({"error": "Shortcut bundle not found"}, status=404)
     with open(shortcut_path, "rb") as f:
@@ -352,10 +351,20 @@ async def handle_purepath_shortcut(request):
         body=data,
         headers={
             "Content-Type": "application/x-apple-shortcut",
-            "Content-Disposition": 'attachment; filename="PurePath.shortcut"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store",
         },
     )
+
+
+async def handle_purepath_shortcut(request):
+    """Отдаёт подписанный файл основной команды перехвата (AEA1) для импорта в 1 тап"""
+    return _serve_shortcut_file("PurePath.shortcut")
+
+
+async def handle_purepath_timer_shortcut(request):
+    """Отдаёт подписанный файл команды возврата по окончании таймера Фокусирования (AEA1)"""
+    return _serve_shortcut_file("PurePathTimer.shortcut")
 
 async def handle_api_stats(request):
     """API получения статистики пользователя для WebApp"""
@@ -1013,6 +1022,7 @@ _APP_LAUNCH_URLS = {
     "вк": "https://vk.com/",
     "facebook": "https://www.facebook.com/",
     "twitch": "https://www.twitch.tv/",
+    "discord": "https://discord.com/app",
     "appstore": "https://apps.apple.com/",
     "duckduckgo": "https://duckduckgo.com/",
     "safari": "https://www.google.com/",
@@ -1032,6 +1042,7 @@ _APP_NATIVE_SCHEMES = {
     "twitter": "twitter://",
     "reddit": "reddit://",
     "threads": "barcelona://",
+    "discord": "discord://",
     "appstore": "itms-apps://itunes.apple.com/",
     "duckduckgo": "duckduckgo://",
 }
@@ -1336,6 +1347,15 @@ async def handle_api_intercept_pass(request):
     _apply_no_cache_headers(headers)
 
     fmt = (request.query.get("fmt") or "").strip().lower()
+    if fmt == "timer_check":
+        should_redirect = (not is_allowed) and _is_timed_social_app(source_app)
+        return web.Response(
+            text="REDIRECT" if should_redirect else "IGNORE",
+            content_type="text/plain",
+            charset="utf-8",
+            headers=headers,
+        )
+
     if fmt == "session":
         if not is_allowed:
             body_text = "BLOCK"
@@ -1382,6 +1402,7 @@ def create_web_app() -> web.Application:
         web.get("/dashboard", handle_webapp),
         web.get("/dns/adguard-family.mobileconfig", handle_dns_family_mobileconfig),
         web.get("/shortcut/purepath.shortcut", handle_purepath_shortcut),
+        web.get("/shortcut/purepath-timer.shortcut", handle_purepath_timer_shortcut),
         web.get("/api/stats", handle_api_stats),
         web.get("/api/spiritual_help", handle_api_spiritual_help),
         web.post("/api/spiritual_help", handle_api_spiritual_help),
