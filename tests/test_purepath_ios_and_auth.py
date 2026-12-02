@@ -71,6 +71,9 @@ class TestPurePathToken(unittest.TestCase):
 
 class TestPurePathApi(AioHTTPTestCase):
     async def setUpAsync(self):
+        from main import _INTERCEPT_PASSES
+
+        _INTERCEPT_PASSES.clear()
         await super().setUpAsync()
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
         async with self.engine.begin() as conn:
@@ -398,6 +401,35 @@ class TestPurePathApi(AioHTTPTestCase):
 
         for other_app in ("Telegram", "App Store", "Firefox", ""):
             self.assertIsNone(_session_limit_minutes(u, other_app, weekday_dt), other_app)
+
+    async def test_intercept_pass_session_format_returns_allow_minutes(self):
+        await self.client.request(
+            "POST", "/api/daily_verse/read", headers={"X-App-Token": self.app_token}, json={}
+        )
+        block_resp = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=session&app=Instagram&token={self.app_token}"
+        )
+        self.assertEqual(await block_resp.text(), "BLOCK")
+
+        await self.client.request(
+            "POST",
+            "/api/intercept_choice",
+            headers={"X-App-Token": self.app_token},
+            json={
+                "choice": "purpose",
+                "source_app": "Instagram",
+                "reason": "Ответить на сообщение по работе и выйти",
+            },
+        )
+        ig_resp = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=session&app=Instagram&token={self.app_token}"
+        )
+        self.assertIn(await ig_resp.text(), {"ALLOW_30", "ALLOW_60"})
+
+        tg_resp = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=session&app=Telegram&token={self.app_token}"
+        )
+        self.assertEqual(await tg_resp.text(), "ALLOW")
 
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):

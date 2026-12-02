@@ -1335,7 +1335,28 @@ async def handle_api_intercept_pass(request):
     headers = {}
     _apply_no_cache_headers(headers)
 
-    if (request.query.get("fmt") or "").strip().lower() == "text":
+    fmt = (request.query.get("fmt") or "").strip().lower()
+    if fmt == "session":
+        if not is_allowed:
+            body_text = "BLOCK"
+        elif _is_timed_social_app(source_app):
+            async with db_helper.session_factory() as session:
+                user = await session.get(User, user_id)
+            if user:
+                limit_minutes = _session_limit_minutes(user, source_app) or 30
+            else:
+                limit_minutes = 30 if datetime.now().weekday() < 5 else 60
+            body_text = f"ALLOW_{limit_minutes}"
+        else:
+            body_text = "ALLOW"
+        return web.Response(
+            text=body_text,
+            content_type="text/plain",
+            charset="utf-8",
+            headers=headers,
+        )
+
+    if fmt == "text":
         return web.Response(
             text="ALLOW" if is_allowed else "BLOCK",
             content_type="text/plain",
