@@ -1257,6 +1257,65 @@ textarea:focus, .form-input:focus, .form-select:focus {
     text-overflow: ellipsis;
 }
 
+.verse-gate-card {
+    border-radius: 12px;
+    padding: 10px 12px;
+    border: 1px solid rgba(162, 155, 254, 0.32);
+    background: rgba(162, 155, 254, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.verse-gate-card.is-read {
+    border-color: rgba(0, 255, 135, 0.25);
+    background: rgba(0, 255, 135, 0.05);
+}
+
+.verse-gate-header {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #dfe6e9;
+}
+
+.verse-gate-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.verse-gate-box {
+    background: rgba(162, 155, 254, 0.08);
+    border: 1px solid rgba(162, 155, 254, 0.38);
+    border-radius: 14px;
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.verse-gate-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: #a29bfe;
+}
+
+.verse-done-badge {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #55efc4;
+    background: rgba(0, 255, 135, 0.08);
+    border: 1px solid rgba(0, 255, 135, 0.28);
+    border-radius: 10px;
+    padding: 8px 12px;
+}
+
+.intercept-btn-purpose:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .intercept-panel {
     display: flex;
     flex-direction: column;

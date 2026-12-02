@@ -327,6 +327,7 @@ async function loadAllData() {
         renderRecoveryTask(data.recovery_task);
         renderTiming(data.relapse_timing);
         renderPlans(data.plans);
+        renderDailyVerseUI(data.daily_verse);
         renderStats(data);
         renderCalendar(data.calendar_days);
         renderChart(data.triggers);
@@ -1616,6 +1617,87 @@ document.addEventListener('click', (e) => {
 
 // --- PUREPATH: ПОДКЛЮЧЕНИЕ И СТОП-ЭКРАН ---
 let currentInterceptApp = '';
+let cachedDailyVerse = null;
+
+function renderDailyVerseUI(verseInfo) {
+    if (verseInfo && typeof verseInfo === 'object') {
+        cachedDailyVerse = verseInfo;
+    }
+    const info = cachedDailyVerse;
+    if (!info) return;
+
+    const jwUrl = info.jw_library_url || 'https://www.jw.org/finder?wtlocale=U&alias=daily-text';
+    const dashCard = document.getElementById('daily-verse-dashboard-card');
+    const dashStatus = document.getElementById('dashboard-verse-status');
+    const dashJwBtn = document.getElementById('btn-dashboard-jw-verse');
+    const dashDoneBtn = document.getElementById('btn-dashboard-verse-done');
+    if (dashCard) {
+        dashCard.classList.remove('hidden');
+        dashCard.classList.toggle('is-read', Boolean(info.read));
+    }
+    if (dashStatus) {
+        dashStatus.textContent = info.read
+            ? `✅ Стих за ${info.verse_date_display} прочитан (новый день с 05:00)`
+            : `📖 Стих на день за ${info.verse_date_display} ещё не отмечен`;
+    }
+    if (dashJwBtn) dashJwBtn.href = jwUrl;
+    if (dashDoneBtn) dashDoneBtn.classList.toggle('hidden', Boolean(info.read));
+
+    const gateBox = document.getElementById('intercept-verse-gate');
+    const gateTitle = document.getElementById('intercept-verse-gate-title');
+    const gateLink = document.getElementById('btn-intercept-open-jwlibrary');
+    const doneBadge = document.getElementById('intercept-verse-done-badge');
+    const purposeBtn = document.getElementById('btn-intercept-purpose');
+
+    if (info.read) {
+        gateBox?.classList.add('hidden');
+        if (doneBadge) {
+            doneBadge.textContent = `✅ Стих за ${info.verse_date_display} прочитан (доступ по делу открыт)`;
+            doneBadge.classList.remove('hidden');
+        }
+        if (purposeBtn) {
+            purposeBtn.disabled = false;
+            purposeBtn.textContent = '🎯 Захожу по делу';
+        }
+    } else {
+        doneBadge?.classList.add('hidden');
+        if (gateTitle) {
+            gateTitle.textContent = `📖 Сначала прочитай стих за ${info.verse_date_display}`;
+        }
+        if (gateLink) gateLink.href = jwUrl;
+        gateBox?.classList.remove('hidden');
+        if (purposeBtn) {
+            purposeBtn.disabled = true;
+            purposeBtn.textContent = '🔒 Захожу по делу (сначала стих дня)';
+        }
+    }
+}
+
+async function markDailyVerseRead(triggerBtn) {
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+        const resp = await apiFetch('/api/daily_verse/read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        const payload = await resp.json().catch(() => null);
+        if (!resp.ok || !payload?.daily_verse) {
+            hapticNotification('error');
+            showToast(payload?.error || 'Не удалось отметить стих (проверь подключение токена /app)', 'error');
+            return;
+        }
+        hapticNotification('success');
+        renderDailyVerseUI(payload.daily_verse);
+        showToast(payload.message || 'Стих на день отмечен как прочитанный!', 'success');
+    } catch (e) {
+        console.error('Mark daily verse error:', e);
+        hapticNotification('error');
+        showToast('Ошибка сети при отметке стиха', 'error');
+    } finally {
+        if (triggerBtn) triggerBtn.disabled = false;
+    }
+}
 
 function parseInterceptContext() {
     const hash = window.location.hash || '';
@@ -1759,7 +1841,12 @@ async function sendInterceptChoice(choice, extra = {}) {
         if (resp.ok && payload) {
             return { ok: true, ...payload };
         }
-        return { ok: false, error: payload?.error || `Ошибка сервера (${resp.status})` };
+        return {
+            ok: false,
+            error: payload?.error || `Ошибка сервера (${resp.status})`,
+            verse_required: Boolean(payload?.verse_required),
+            daily_verse: payload?.daily_verse || null
+        };
     } catch (e) {
         console.error('Intercept choice error:', e);
     }
@@ -1778,13 +1865,27 @@ document.getElementById('btn-intercept-god')?.addEventListener('click', async ()
         msgEl.textContent = data?.message || 'Ты выбрал верность Иегове и защитил чистоту сердца. Закрой ленту и переключись на полезное дело.';
     }
     renderInterceptPlans(data?.plans || cachedPlans);
+    renderDailyVerseUI(data?.daily_verse || cachedDailyVerse);
     document.getElementById('intercept-main-actions')?.classList.add('hidden');
     document.getElementById('intercept-satan-warning')?.classList.add('hidden');
     document.getElementById('intercept-god-result')?.classList.remove('hidden');
     notifyNative({ type: 'interceptChoice', choice: 'god', sourceApp: currentInterceptApp });
 });
 
+document.getElementById('btn-intercept-mark-verse-read')?.addEventListener('click', () => {
+    markDailyVerseRead(document.getElementById('btn-intercept-mark-verse-read'));
+});
+
+document.getElementById('btn-dashboard-verse-done')?.addEventListener('click', () => {
+    markDailyVerseRead(document.getElementById('btn-dashboard-verse-done'));
+});
+
 document.getElementById('btn-intercept-purpose')?.addEventListener('click', () => {
+    if (cachedDailyVerse && !cachedDailyVerse.read) {
+        hapticNotification('warning');
+        showToast(`Сначала открой JW Library и отметь стих за ${cachedDailyVerse.verse_date_display}`, 'info');
+        return;
+    }
     hapticImpact('medium');
     document.getElementById('intercept-main-actions')?.classList.add('hidden');
     document.getElementById('intercept-god-result')?.classList.add('hidden');
@@ -1823,6 +1924,13 @@ document.getElementById('btn-intercept-purpose-submit')?.addEventListener('click
 
     if (!data || !data.ok) {
         hapticNotification('error');
+        if (data?.verse_required) {
+            renderDailyVerseUI(data.daily_verse);
+            document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
+            document.getElementById('intercept-god-result')?.classList.remove('hidden');
+            showToast(data.error, 'info');
+            return;
+        }
         if (errEl) {
             errEl.textContent = data?.error || 'Не удалось подтвердить причину.';
             errEl.classList.remove('hidden');

@@ -43,6 +43,9 @@ class User(Base):
     # ID последнего отправленного сообщения со стихом дня для последующего удаления
     last_verse_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
 
+    # Логическая дата последнего прочитанного ежедневного стиха (новый день считается с 05:00)
+    daily_verse_read_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+
     # ID последнего отправленного чек-ина и счетчик подряд идущих дней без ручного ответа
     last_checkin_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     consecutive_missed_checkins: Mapped[int] = mapped_column(default=0)

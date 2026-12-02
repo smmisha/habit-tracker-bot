@@ -57,6 +57,8 @@ class DatabaseHelper:
                         await session.execute(text("ALTER TABLE users ADD COLUMN last_checkin_message_id INTEGER"))
                     if "consecutive_missed_checkins" not in user_cols:
                         await session.execute(text("ALTER TABLE users ADD COLUMN consecutive_missed_checkins INTEGER DEFAULT 0"))
+                    if "daily_verse_read_date" not in user_cols:
+                        await session.execute(text("ALTER TABLE users ADD COLUMN daily_verse_read_date DATE"))
 
                     res_ch = await session.execute(text("PRAGMA table_info(checkin_logs)"))
                     ch_cols = {row[1] for row in res_ch.fetchall()}
@@ -67,6 +69,7 @@ class DatabaseHelper:
                     await session.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_verse_message_id BIGINT"))
                     await session.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_checkin_message_id BIGINT"))
                     await session.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS consecutive_missed_checkins INTEGER DEFAULT 0"))
+                    await session.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_verse_read_date DATE"))
                     await session.execute(text("ALTER TABLE checkin_logs ADD COLUMN IF NOT EXISTS message_id BIGINT"))
                     await session.commit()
         except Exception as e:

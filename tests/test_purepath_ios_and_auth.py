@@ -184,6 +184,8 @@ class TestPurePathApi(AioHTTPTestCase):
         js = await resp_js.text()
         self.assertIn("initDnsFilterCard", js)
         self.assertIn("validatePurposeReasonClient", js)
+        self.assertIn("renderDailyVerseUI", js)
+        self.assertIn("markDailyVerseRead", js)
 
         self.assertIn('id="btn-intercept-purpose"', html)
         self.assertIn('id="intercept-purpose-panel"', html)
@@ -193,6 +195,10 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn('id="btn-intercept-satan-misclick"', html)
         self.assertIn('id="btn-intercept-satan-proceed"', html)
         self.assertIn('id="intercept-purpose-app-picker"', html)
+        self.assertIn('id="intercept-verse-gate"', html)
+        self.assertIn('id="btn-intercept-open-jwlibrary"', html)
+        self.assertIn('id="btn-intercept-mark-verse-read"', html)
+        self.assertIn('id="daily-verse-dashboard-card"', html)
         self.assertIn('/shortcut/purepath.shortcut', html)
 
         main_block = html.split('id="intercept-main-actions"', 1)[1].split("</div>", 1)[0]
@@ -266,8 +272,36 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn("no-store", before_text.headers.get("Cache-Control", ""))
         self.assertEqual(await before_text.text(), "BLOCK")
 
-        # Конкретная причина сохраняется в дневник и открывает 5-минутный пропуск
+        # Пока ежедневный стих не отмечен — вход по делу заблокирован (403)
         valid_reason = "Ответить клиенту по заказу и сразу закрыть"
+        locked_resp = await self.client.request(
+            "POST",
+            "/api/intercept_choice",
+            headers={"X-App-Token": self.app_token},
+            json={"choice": "purpose", "source_app": "Instagram", "reason": valid_reason},
+        )
+        self.assertEqual(locked_resp.status, 403)
+        locked_data = await locked_resp.json()
+        self.assertTrue(locked_data["verse_required"])
+        self.assertFalse(locked_data["daily_verse"]["read"])
+        self.assertTrue(
+            locked_data["daily_verse"]["jw_library_url"].startswith(
+                "https://www.jw.org/finder?wtlocale=U&alias=daily-text&date="
+            )
+        )
+
+        # Отмечаем чтение ежедневного стиха — после этого вход по делу открывается
+        verse_resp = await self.client.request(
+            "POST",
+            "/api/daily_verse/read",
+            headers={"X-App-Token": self.app_token},
+            json={},
+        )
+        self.assertEqual(verse_resp.status, 200)
+        verse_payload = await verse_resp.json()
+        self.assertTrue(verse_payload["daily_verse"]["read"])
+
+        # Конкретная причина сохраняется в дневник и открывает 5-минутный пропуск
         ok_resp = await self.client.request(
             "POST",
             "/api/intercept_choice",
@@ -327,6 +361,27 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertEqual(stats_resp.status, 200)
         stats_data = await stats_resp.json()
         self.assertEqual(len(stats_data["journal_history"]), 3)
+        self.assertTrue(stats_data["daily_verse"]["read"])
+
+    async def test_effective_verse_date_switches_at_five_am(self):
+        import pytz
+        from datetime import date
+        from main import _effective_verse_date
+
+        kyiv = pytz.timezone("Europe/Kyiv")
+        u = User(id=999001, first_name="Test", timezone="Europe/Kyiv")
+        self.assertEqual(
+            _effective_verse_date(u, kyiv.localize(datetime(2026, 12, 2, 3, 0))),
+            date(2026, 12, 1),
+        )
+        self.assertEqual(
+            _effective_verse_date(u, kyiv.localize(datetime(2026, 12, 2, 4, 59))),
+            date(2026, 12, 1),
+        )
+        self.assertEqual(
+            _effective_verse_date(u, kyiv.localize(datetime(2026, 12, 2, 5, 0))),
+            date(2026, 12, 2),
+        )
 
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):

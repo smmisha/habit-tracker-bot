@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261202-1")
+    raise web.HTTPFound("/webapp/index.html?v=20261202-2")
 
 
 ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -500,6 +500,7 @@ async def handle_api_stats(request):
             "recovery_task": recovery_task,
             "relapse_timing": timing,
             "plans": plans,
+            "daily_verse": _daily_verse_payload(user),
             "quote": ai_quote
         })
 
@@ -1086,6 +1087,50 @@ def _resolve_app_native_url(source_app: str) -> str | None:
     return _lookup_app_url(source_app, _APP_NATIVE_SCHEMES)
 
 
+DAILY_VERSE_RESET_HOUR = 5
+
+
+def _effective_verse_date(user: User, now_utc: datetime | None = None) -> date:
+    """Логическая дата ежедневного стиха: новое число считается с 05:00 по времени пользователя."""
+    local_dt = recovery_tasks.to_user_time(user, now_utc or recovery_tasks.server_now())
+    return (local_dt - timedelta(hours=DAILY_VERSE_RESET_HOUR)).date()
+
+
+def _daily_verse_payload(user: User, now_utc: datetime | None = None) -> dict:
+    verse_date = _effective_verse_date(user, now_utc)
+    return {
+        "read": user.daily_verse_read_date == verse_date,
+        "verse_date": verse_date.isoformat(),
+        "verse_date_display": verse_date.strftime("%d.%m.%Y"),
+        "jw_library_url": f"https://www.jw.org/finder?wtlocale=U&alias=daily-text&date={verse_date.isoformat()}",
+    }
+
+
+async def handle_api_mark_daily_verse_read(request):
+    """Отмечает ежедневный стих прочитанным на текущие логические сутки (с 05:00)."""
+    user_id, err_resp = extract_authenticated_user_id(request)
+    if err_resp:
+        return err_resp
+
+    async with db_helper.session_factory() as session:
+        user = await session.get(User, user_id)
+        if not user:
+            return web.json_response({"error": "User not found"}, status=404)
+
+        verse_date = _effective_verse_date(user)
+        user.daily_verse_read_date = verse_date
+        user.consecutive_missed_checkins = 0
+        await session.commit()
+        verse_info = _daily_verse_payload(user)
+
+    logger.info(f"PurePath daily_verse read date={verse_info['verse_date']} user={user_id}")
+    return web.json_response({
+        "success": True,
+        "daily_verse": verse_info,
+        "message": f"Ежедневный стих за {verse_info['verse_date_display']} отмечен как прочитанный!",
+    })
+
+
 async def handle_api_intercept_choice(request):
     """Фиксирует осознанный выбор на стоп-экране PurePath и возвращает личные планы пользователя"""
     user_id, err_resp = extract_authenticated_user_id(request)
@@ -1115,6 +1160,20 @@ async def handle_api_intercept_choice(request):
         user = await session.get(User, user_id)
         if not user:
             return web.json_response({"error": "User not found"}, status=404)
+
+        verse_info = _daily_verse_payload(user)
+        if choice == "purpose" and not verse_info["read"]:
+            return web.json_response(
+                {
+                    "error": (
+                        f"Сначала открой JW Library и отметь ежедневный стих за {verse_info['verse_date_display']} "
+                        "(новое число считается с 05:00)."
+                    ),
+                    "verse_required": True,
+                    "daily_verse": verse_info,
+                },
+                status=403,
+            )
 
         user.consecutive_missed_checkins = 0
         if choice == "purpose" and validated_reason:
@@ -1149,6 +1208,7 @@ async def handle_api_intercept_choice(request):
             "native_url": _resolve_app_native_url(source_app),
             "message": "Пропуск на 5 минут открыт. Сделай конкретное дело и не уходи в ленту.",
             "plans": plans,
+            "daily_verse": verse_info,
         })
 
     if choice == "god":
@@ -1167,6 +1227,7 @@ async def handle_api_intercept_choice(request):
         "choice": choice,
         "message": message,
         "plans": plans,
+        "daily_verse": verse_info,
     })
 
 
@@ -1234,6 +1295,7 @@ def create_web_app() -> web.Application:
         web.post("/api/initiate_relapse", handle_api_log_relapse),
         web.post("/api/panic", handle_api_manage_panic),
         web.post("/api/intercept_choice", handle_api_intercept_choice),
+        web.post("/api/daily_verse/read", handle_api_mark_daily_verse_read),
         web.get("/api/intercept_pass", handle_api_intercept_pass),
         web.post("/api/intercept_pass", handle_api_intercept_pass),
         web.post("/api/accept_covenant", handle_api_accept_covenant)
