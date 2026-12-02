@@ -1943,6 +1943,17 @@ document.getElementById('btn-intercept-purpose-submit')?.addEventListener('click
     if (echoEl) {
         echoEl.textContent = `Твоя цель: «${data.reason || check.cleaned}»`;
     }
+    const sessionNote = document.getElementById('intercept-session-note');
+    if (sessionNote) {
+        if (data.session_alert_minutes) {
+            const modeLabel = data.session_alert_minutes >= 60 ? 'выходные' : 'будни';
+            sessionNote.textContent = `⏰ Напоминание остановиться придёт в Telegram через ${data.session_alert_minutes} мин (${modeLabel}).`;
+            sessionNote.classList.remove('hidden');
+        } else {
+            sessionNote.textContent = '';
+            sessionNote.classList.add('hidden');
+        }
+    }
     const launchBtn = document.getElementById('btn-intercept-launch-app');
     const pickerEl = document.getElementById('intercept-purpose-app-picker');
     if (launchBtn) {

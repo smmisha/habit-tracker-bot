@@ -383,6 +383,22 @@ class TestPurePathApi(AioHTTPTestCase):
             date(2026, 12, 2),
         )
 
+    async def test_session_limit_minutes_weekdays_vs_weekends(self):
+        import pytz
+        from main import _session_limit_minutes
+
+        kyiv = pytz.timezone("Europe/Kyiv")
+        u = User(id=999002, first_name="Test", timezone="Europe/Kyiv")
+        weekday_dt = kyiv.localize(datetime(2026, 12, 2, 12, 0))   # среда
+        weekend_dt = kyiv.localize(datetime(2026, 12, 5, 12, 0))   # суббота
+
+        for app_name in ("Instagram", "X", "TikTok", "Threads", "YouTube"):
+            self.assertEqual(_session_limit_minutes(u, app_name, weekday_dt), 30, app_name)
+            self.assertEqual(_session_limit_minutes(u, app_name, weekend_dt), 60, app_name)
+
+        for other_app in ("Telegram", "App Store", "Firefox", ""):
+            self.assertIsNone(_session_limit_minutes(u, other_app, weekday_dt), other_app)
+
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261202-2")
+    raise web.HTTPFound("/webapp/index.html?v=20261202-3")
 
 
 ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -1106,6 +1106,78 @@ def _daily_verse_payload(user: User, now_utc: datetime | None = None) -> dict:
     }
 
 
+_TIMED_SOCIAL_APPS = {
+    "instagram",
+    "инстаграм",
+    "x",
+    "twitter",
+    "tiktok",
+    "тикток",
+    "threads",
+    "youtube",
+    "ютуб",
+}
+
+
+def _is_timed_social_app(source_app: str) -> bool:
+    key = _normalize_app_key(source_app)
+    if key in _TIMED_SOCIAL_APPS:
+        return True
+    return any(len(prefix) >= 4 and prefix in key for prefix in _TIMED_SOCIAL_APPS)
+
+
+def _session_limit_minutes(user: User, source_app: str, now_utc: datetime | None = None) -> int | None:
+    """Возвращает интервал напоминания (30 мин Пн-Пт, 60 мин Сб-Вс) для целевых соцсетей."""
+    if not _is_timed_social_app(source_app):
+        return None
+    local_dt = recovery_tasks.to_user_time(user, now_utc or recovery_tasks.server_now())
+    return 30 if local_dt.weekday() < 5 else 60
+
+
+async def send_app_session_alert(user_id: int, app_label: str, reason: str, minutes: int):
+    """Отправляет пуш-напоминание остановиться после истечения лимита сессии в соцсети."""
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+
+    safe_app = html.escape(app_label or "соцсети")
+    safe_reason = html.escape(reason or "вход по делу")
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🛡️ Открыть стоп-экран выбора",
+                    web_app=WebAppInfo(url=f"{settings.webapp_base_url.rstrip('/')}/dashboard#intercept"),
+                )
+            ]
+        ]
+    )
+    try:
+        await bot.send_message(
+            chat_id=user_id,
+            text=(
+                f"⏰ <b>Прошло {minutes} мин в {safe_app}</b>\n\n"
+                f"Ты заходил по делу: <i>«{safe_reason}»</i>.\n"
+                "Пора остановиться, закрыть приложение и вернуться к выбору пути."
+            ),
+            reply_markup=keyboard,
+        )
+    except Exception as e:
+        logger.error(f"Не удалось отправить напоминание по сессии {app_label} для {user_id}: {e}")
+
+
+def _schedule_app_session_alert(user_id: int, app_label: str, reason: str, minutes: int) -> None:
+    if not scheduler.running:
+        return
+    run_at = recovery_tasks.server_now() + timedelta(minutes=minutes)
+    scheduler.add_job(
+        send_app_session_alert,
+        "date",
+        run_date=run_at,
+        args=[user_id, app_label, reason, minutes],
+        id=f"app_session_alert_{user_id}",
+        replace_existing=True,
+    )
+
+
 async def handle_api_mark_daily_verse_read(request):
     """Отмечает ежедневный стих прочитанным на текущие логические сутки (с 05:00)."""
     user_id, err_resp = extract_authenticated_user_id(request)
@@ -1188,6 +1260,9 @@ async def handle_api_intercept_choice(request):
             )
         await session.commit()
         plans = user_plans.plans_payload(await user_plans.get_plans(session, user_id))
+        session_alert_minutes = (
+            _session_limit_minutes(user, source_app) if choice == "purpose" else None
+        )
 
     if choice == "purpose":
         now_ts = time.time()
@@ -1197,6 +1272,8 @@ async def handle_api_intercept_choice(request):
         _INTERCEPT_PASSES[(user_id, app_key)] = expires_at
         if app_key != "default":
             _INTERCEPT_PASSES[(user_id, "default")] = expires_at
+        if session_alert_minutes and validated_reason:
+            _schedule_app_session_alert(user_id, source_app or "соцсети", validated_reason, session_alert_minutes)
         logger.info(f"PurePath intercept choice=purpose app={source_app or '-'} user={user_id}")
         return web.json_response({
             "success": True,
@@ -1204,6 +1281,7 @@ async def handle_api_intercept_choice(request):
             "reason": validated_reason,
             "allow_seconds": INTERCEPT_PASS_TTL_SECONDS,
             "pass_until": int(expires_at),
+            "session_alert_minutes": session_alert_minutes,
             "launch_url": _resolve_app_launch_url(source_app),
             "native_url": _resolve_app_native_url(source_app),
             "message": "Пропуск на 5 минут открыт. Сделай конкретное дело и не уходи в ленту.",
