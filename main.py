@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261203-1")
+    raise web.HTTPFound("/webapp/index.html?v=20261203-2")
 
 
 CLOUDFLARE_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>

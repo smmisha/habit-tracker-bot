@@ -2139,14 +2139,13 @@ window.addEventListener('hashchange', () => {
     }
 });
 
-function initDnsFilterCard() {
-    const setupEl = document.getElementById('dns-filter-setup');
-    const installedEl = document.getElementById('dns-filter-installed');
-    const markBtn = document.getElementById('btn-dns-mark-installed');
-    const reopenBtn = document.getElementById('btn-dns-reopen');
+function initCollapsibleSetupCard({ setupId, installedId, markBtnId, reopenBtnId, storageKey, toastMessage }) {
+    const setupEl = document.getElementById(setupId);
+    const installedEl = document.getElementById(installedId);
+    const markBtn = document.getElementById(markBtnId);
+    const reopenBtn = document.getElementById(reopenBtnId);
     if (!setupEl || !installedEl) return;
 
-    const STORAGE_KEY = 'purepath_dns_installed';
     const applyState = (installed) => {
         setupEl.classList.toggle('hidden', installed);
         installedEl.classList.toggle('hidden', !installed);
@@ -2154,25 +2153,47 @@ function initDnsFilterCard() {
 
     let saved = false;
     try {
-        saved = localStorage.getItem(STORAGE_KEY) === '1';
+        saved = localStorage.getItem(storageKey) === '1';
     } catch (_) {}
     applyState(saved);
 
     markBtn?.addEventListener('click', () => {
         try {
-            localStorage.setItem(STORAGE_KEY, '1');
+            localStorage.setItem(storageKey, '1');
         } catch (_) {}
         hapticNotification('success');
         applyState(true);
-        showToast('Отметка сохранена: DNS-фильтр 18+ активен', 'success');
+        showToast(toastMessage, 'success');
     });
 
     reopenBtn?.addEventListener('click', () => {
         try {
-            localStorage.removeItem(STORAGE_KEY);
+            localStorage.removeItem(storageKey);
         } catch (_) {}
         hapticImpact('light');
         applyState(false);
+    });
+}
+
+function initDnsFilterCard() {
+    initCollapsibleSetupCard({
+        setupId: 'dns-filter-setup',
+        installedId: 'dns-filter-installed',
+        markBtnId: 'btn-dns-mark-installed',
+        reopenBtnId: 'btn-dns-reopen',
+        storageKey: 'purepath_dns_installed',
+        toastMessage: 'Отметка сохранена: DNS-фильтр 18+ активен',
+    });
+}
+
+function initShortcutsSetupCard() {
+    initCollapsibleSetupCard({
+        setupId: 'shortcuts-setup-card',
+        installedId: 'shortcuts-installed-card',
+        markBtnId: 'btn-shortcuts-mark-installed',
+        reopenBtnId: 'btn-shortcuts-reopen',
+        storageKey: 'purepath_shortcuts_installed',
+        toastMessage: 'Отметка сохранена: Команды 1 и 2 подключены',
     });
 }
 
@@ -2181,6 +2202,7 @@ document.addEventListener('DOMContentLoaded', () => {
     checkDefaultTab();
     loadAllData();
     initHomeScreenShortcut();
+    initShortcutsSetupCard();
     initDnsFilterCard();
     updateBackButton();
     const ctx = parseInterceptContext();

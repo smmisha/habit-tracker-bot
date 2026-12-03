@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Стили -->
-    <link rel="stylesheet" href="style.css?v=20261203-1">
+    <link rel="stylesheet" href="style.css?v=20261203-2">
     <!-- Telegram WebApp JS SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Chart.js для графиков -->
@@ -112,17 +112,30 @@
                     </button>
                 </div>
             </div>
-            <div style="margin-bottom: 12px; text-align: center;">
-                <a href="/shortcut/purepath.shortcut" target="_blank" rel="noopener" class="btn btn-outline" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; padding: 10px 18px; border-color: rgba(253, 203, 110, 0.4); color: #ffeaa7; text-decoration: none; border-radius: 12px; width: 100%; box-sizing: border-box; background: rgba(253, 203, 110, 0.07);">
-                    ⚡ <span>Установить Команду 1: Перехват</span>
-                </a>
+            <div id="shortcuts-setup-container" style="margin-bottom: 8px; text-align: center;">
+                <div id="shortcuts-setup-card">
+                    <div style="margin-bottom: 8px;">
+                        <a href="/shortcut/purepath.shortcut" target="_blank" rel="noopener" class="btn btn-outline" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; padding: 10px 18px; border-color: rgba(253, 203, 110, 0.4); color: #ffeaa7; text-decoration: none; border-radius: 12px; width: 100%; box-sizing: border-box; background: rgba(253, 203, 110, 0.07);">
+                            ⚡ <span>Установить Команду 1: Перехват</span>
+                        </a>
+                    </div>
+                    <div>
+                        <a href="/shortcut/purepath-timer.shortcut" target="_blank" rel="noopener" class="btn btn-outline" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; padding: 10px 18px; border-color: rgba(162, 155, 254, 0.4); color: #a29bfe; text-decoration: none; border-radius: 12px; width: 100%; box-sizing: border-box; background: rgba(162, 155, 254, 0.07);">
+                            ⏱️ <span>Установить Команду 2: Возврат по таймеру</span>
+                        </a>
+                    </div>
+                    <button type="button" id="btn-shortcuts-mark-installed" style="margin-top: 6px; background: none; border: none; color: var(--text-secondary); font-size: 12px; padding: 4px 10px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;">
+                        ✓ Команды 1 и 2 уже подключены — свернуть
+                    </button>
+                </div>
+                <div id="shortcuts-installed-card" class="hidden" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; border-radius: 12px; border: 1px solid rgba(0, 255, 135, 0.22); background: rgba(0, 255, 135, 0.05); font-size: 12px; color: var(--text-secondary);">
+                    <span style="color: #55efc4; font-weight: 500;">⚡ Команды iOS (1 и 2) подключены</span>
+                    <button type="button" id="btn-shortcuts-reopen" style="background: none; border: none; color: #74b9ff; font-size: 12px; padding: 2px 4px; cursor: pointer;">
+                        Настроить
+                    </button>
+                </div>
             </div>
-            <div style="margin-bottom: 12px; text-align: center;">
-                <a href="/shortcut/purepath-timer.shortcut" target="_blank" rel="noopener" class="btn btn-outline" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; padding: 10px 18px; border-color: rgba(162, 155, 254, 0.4); color: #a29bfe; text-decoration: none; border-radius: 12px; width: 100%; box-sizing: border-box; background: rgba(162, 155, 254, 0.07);">
-                    ⏱️ <span>Установить Команду 2: Возврат по таймеру</span>
-                </a>
-            </div>
-            <div id="dns-filter-container" style="margin-bottom: 15px; text-align: center;">
+            <div id="dns-filter-container" style="margin-bottom: 14px; text-align: center;">
                 <div id="dns-filter-setup">
                     <a href="/dns/cloudflare-family.mobileconfig" target="_blank" rel="noopener" class="btn btn-outline" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; padding: 10px 18px; border-color: rgba(96, 239, 255, 0.35); color: #74b9ff; text-decoration: none; border-radius: 12px; width: 100%; box-sizing: border-box; background: rgba(96, 239, 255, 0.06);">
                         🌐 <span>Установить DNS-фильтр 18+ (Cloudflare)</span>
@@ -637,6 +650,6 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Логика работы приложения -->
-    <script src="js/app.js?v=20261203-1"></script>
+    <script src="js/app.js?v=20261203-2"></script>
 </body>
 </html>
