@@ -159,19 +159,24 @@ class TestPurePathApi(AioHTTPTestCase):
             self.assertEqual(user.consecutive_missed_checkins, 0)
 
     async def test_dns_family_mobileconfig_is_valid_apple_plist(self):
-        resp = await self.client.request("GET", "/dns/adguard-family.mobileconfig")
-        self.assertEqual(resp.status, 200)
-        self.assertIn("application/x-apple-aspen-config", resp.headers.get("Content-Type", ""))
-        raw = await resp.read()
-        plist = plistlib.loads(raw)
-        self.assertEqual(plist["PayloadType"], "Configuration")
-        dns_payload = plist["PayloadContent"][0]
-        self.assertEqual(dns_payload["PayloadType"], "com.apple.dnsSettings.managed")
-        self.assertEqual(dns_payload["DNSSettings"]["DNSProtocol"], "HTTPS")
-        self.assertEqual(
-            dns_payload["DNSSettings"]["ServerURL"],
-            "https://family.adguard-dns.com/dns-query",
-        )
+        for route in ("/dns/cloudflare-family.mobileconfig", "/dns/adguard-family.mobileconfig"):
+            resp = await self.client.request("GET", route)
+            self.assertEqual(resp.status, 200)
+            self.assertIn("application/x-apple-aspen-config", resp.headers.get("Content-Type", ""))
+            raw = await resp.read()
+            plist = plistlib.loads(raw)
+            self.assertEqual(plist["PayloadType"], "Configuration")
+            dns_payload = plist["PayloadContent"][0]
+            self.assertEqual(dns_payload["PayloadType"], "com.apple.dnsSettings.managed")
+            self.assertEqual(dns_payload["DNSSettings"]["DNSProtocol"], "HTTPS")
+            self.assertEqual(
+                dns_payload["DNSSettings"]["ServerURL"],
+                "https://family.cloudflare-dns.com/dns-query",
+            )
+            self.assertEqual(
+                dns_payload["DNSSettings"]["ServerAddresses"],
+                ["1.1.1.3", "1.0.0.3"],
+            )
 
     async def test_webapp_has_collapsible_dns_installed_toggle(self):
         resp_html = await self.client.request("GET", "/webapp/index.html")

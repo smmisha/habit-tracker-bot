@@ -270,10 +270,10 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261202-4")
+    raise web.HTTPFound("/webapp/index.html?v=20261203-1")
 
 
-ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
+CLOUDFLARE_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -285,25 +285,23 @@ ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
                 <key>DNSProtocol</key>
                 <string>HTTPS</string>
                 <key>ServerURL</key>
-                <string>https://family.adguard-dns.com/dns-query</string>
+                <string>https://family.cloudflare-dns.com/dns-query</string>
                 <key>ServerAddresses</key>
                 <array>
-                    <string>94.140.14.15</string>
-                    <string>94.140.15.16</string>
-                    <string>2a10:50c0::bad1:ff</string>
-                    <string>2a10:50c0::bad2:ff</string>
+                    <string>1.1.1.3</string>
+                    <string>1.0.0.3</string>
                 </array>
             </dict>
             <key>PayloadDescription</key>
-            <string>Бесплатный шифрованный AdGuard Family DNS (блокировка 18+ сайтов и SafeSearch)</string>
+            <string>Бесплатный шифрованный Cloudflare for Families DNS (блокировка 18+ сайтов без CGNAT-лимитов)</string>
             <key>PayloadDisplayName</key>
-            <string>PurePath — AdGuard Family DNS</string>
+            <string>PurePath — Cloudflare Family DNS</string>
             <key>PayloadIdentifier</key>
-            <string>dev.purepath.dns.adguard.family</string>
+            <string>dev.purepath.dns.cloudflare.family</string>
             <key>PayloadType</key>
             <string>com.apple.dnsSettings.managed</string>
             <key>PayloadUUID</key>
-            <string>5f1c7e4a-8c3e-4b9b-9b5e-2c4a9e6c1101</string>
+            <string>7c9e2b14-4d10-4a8e-9b1c-83a11f4c1101</string>
             <key>PayloadVersion</key>
             <integer>1</integer>
             <key>ProhibitDisablement</key>
@@ -311,17 +309,17 @@ ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
         </dict>
     </array>
     <key>PayloadDescription</key>
-    <string>Бесплатная системная фильтрация 18+ доменов на iPhone через AdGuard DNS Family</string>
+    <string>Стабильная системная фильтрация 18+ доменов на iPhone через Cloudflare for Families (1.1.1.3)</string>
     <key>PayloadDisplayName</key>
-    <string>PurePath Family DNS (Бесплатно)</string>
+    <string>PurePath Family DNS (Cloudflare)</string>
     <key>PayloadIdentifier</key>
-    <string>dev.purepath.profile.dns.family</string>
+    <string>dev.purepath.profile.dns.cloudflare.family</string>
     <key>PayloadRemovalDisallowed</key>
     <false/>
     <key>PayloadType</key>
     <string>Configuration</string>
     <key>PayloadUUID</key>
-    <string>a9d41e12-4c7f-4a8e-8f12-7b3c8d9e2202</string>
+    <string>c4810a22-91f0-4c77-8a1e-44d2e9b52202</string>
     <key>PayloadVersion</key>
     <integer>1</integer>
 </dict>
@@ -330,12 +328,12 @@ ADGUARD_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 async def handle_dns_family_mobileconfig(request):
-    """Отдаёт бесплатный iOS-профиль AdGuard DNS Family без рекламных страниц"""
+    """Отдаёт бесплатный iOS-профиль Cloudflare for Families DNS (1.1.1.3)"""
     return web.Response(
-        text=ADGUARD_FAMILY_MOBILECONFIG,
+        text=CLOUDFLARE_FAMILY_MOBILECONFIG,
         headers={
             "Content-Type": "application/x-apple-aspen-config; charset=utf-8",
-            "Content-Disposition": 'attachment; filename="purepath-adguard-family.mobileconfig"',
+            "Content-Disposition": 'attachment; filename="purepath-cloudflare-family.mobileconfig"',
             "Cache-Control": "no-store",
         },
     )
@@ -1400,6 +1398,7 @@ def create_web_app() -> web.Application:
         web.get("/", handle_ping),
         web.post("/maintenance", handle_ping),
         web.get("/dashboard", handle_webapp),
+        web.get("/dns/cloudflare-family.mobileconfig", handle_dns_family_mobileconfig),
         web.get("/dns/adguard-family.mobileconfig", handle_dns_family_mobileconfig),
         web.get("/shortcut/purepath.shortcut", handle_purepath_shortcut),
         web.get("/shortcut/purepath-timer.shortcut", handle_purepath_timer_shortcut),
