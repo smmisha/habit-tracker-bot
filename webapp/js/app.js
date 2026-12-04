@@ -1659,6 +1659,7 @@ function renderDailyVerseUI(verseInfo) {
             purposeBtn.disabled = false;
             purposeBtn.textContent = '🎯 Захожу по делу';
         }
+        updateWorkPassButtonUI(true);
     } else {
         doneBadge?.classList.add('hidden');
         if (gateTitle) {
@@ -1670,6 +1671,7 @@ function renderDailyVerseUI(verseInfo) {
             purposeBtn.disabled = true;
             purposeBtn.textContent = '🔒 Захожу по делу (сначала стих дня)';
         }
+        updateWorkPassButtonUI(false);
     }
 }
 
@@ -1750,6 +1752,39 @@ function renderInterceptPlans(plans) {
     box.classList.remove('hidden');
 }
 
+const WORK_PASS_APPS = new Set([
+    'telegram',
+    'tg',
+    'телеграм',
+    'telegrammessenger',
+    'instagram',
+    'инстаграм',
+    'threads',
+    'тредс',
+]);
+
+function isWorkPassApp(sourceApp) {
+    const key = String(sourceApp || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9а-яё]+/g, '');
+    return WORK_PASS_APPS.has(key);
+}
+
+function updateWorkPassButtonUI(verseRead = cachedDailyVerse ? Boolean(cachedDailyVerse.read) : true) {
+    const workBtn = document.getElementById('btn-intercept-work');
+    if (!workBtn) return;
+    const eligible = isWorkPassApp(currentInterceptApp);
+    workBtn.classList.toggle('hidden', !eligible);
+    if (!eligible) return;
+    if (verseRead) {
+        workBtn.disabled = false;
+        workBtn.textContent = '💼 По работе (1 час)';
+    } else {
+        workBtn.disabled = true;
+        workBtn.textContent = '🔒 По работе (сначала стих дня)';
+    }
+}
+
 function openIntercept(sourceApp = '') {
     currentInterceptApp = (sourceApp || '').trim();
     const overlay = document.getElementById('intercept-overlay');
@@ -1775,6 +1810,7 @@ function openIntercept(sourceApp = '') {
         purposeErr.textContent = '';
         purposeErr.classList.add('hidden');
     }
+    updateWorkPassButtonUI();
     overlay.classList.remove('hidden');
 }
 
@@ -1811,10 +1847,11 @@ function validatePurposeReasonClient(raw) {
 async function sendInterceptChoice(choice, extra = {}) {
     const hasAuth = Boolean((tg && tg.initData) || getAppToken());
     if (!hasAuth) {
-        if (choice === 'purpose') {
+        if (choice === 'purpose' || choice === 'work') {
+            const label = choice === 'work' ? 'на 1 час' : 'на 5 минут';
             return {
                 ok: false,
-                error: 'Сначала вставь токен из команды /app на главном экране PurePath (или в Настройках) — без него пропуск на 5 минут не сохранится на сервере.'
+                error: `Сначала вставь токен из команды /app на главном экране PurePath (или в Настройках) — без него пропуск ${label} не сохранится на сервере.`
             };
         }
         return {
@@ -1880,6 +1917,96 @@ document.getElementById('btn-dashboard-verse-done')?.addEventListener('click', (
     markDailyVerseRead(document.getElementById('btn-dashboard-verse-done'));
 });
 
+function showGrantedPassView(data, fallbackReason = '') {
+    const isWork = data?.choice === 'work';
+    const titleEl = document.getElementById('intercept-granted-title');
+    if (titleEl) {
+        titleEl.textContent = isWork
+            ? '💼 Пропуск по работе на 1 час открыт'
+            : '✅ Пропуск на 5 минут открыт';
+    }
+    const echoEl = document.getElementById('intercept-purpose-echo');
+    if (echoEl) {
+        echoEl.textContent = isWork
+            ? 'Причина: работа (без записи в журнал)'
+            : `Твоя цель: «${data?.reason || fallbackReason}»`;
+    }
+    const hintEl = document.getElementById('intercept-granted-hint');
+    if (hintEl) {
+        hintEl.textContent = isWork
+            ? 'Доступ к этому приложению открыт на 1 час.'
+            : 'Сделай только то, что написал, и не открывай ленту.';
+    }
+    const sessionNote = document.getElementById('intercept-session-note');
+    if (sessionNote) {
+        if (data?.session_alert_minutes) {
+            const modeLabel = isWork
+                ? 'рабочий пропуск на 1 час'
+                : (data.session_alert_minutes >= 60 ? 'выходные' : 'будни');
+            sessionNote.textContent = `⏰ Напоминание остановиться придёт в Telegram через ${data.session_alert_minutes} мин (${modeLabel}).`;
+            sessionNote.classList.remove('hidden');
+        } else {
+            sessionNote.textContent = '';
+            sessionNote.classList.add('hidden');
+        }
+    }
+    const launchBtn = document.getElementById('btn-intercept-launch-app');
+    const pickerEl = document.getElementById('intercept-purpose-app-picker');
+    if (launchBtn) {
+        if (data?.launch_url || data?.native_url) {
+            launchBtn.href = data.launch_url || data.native_url;
+            launchBtn.dataset.nativeUrl = data.native_url || '';
+            launchBtn.dataset.fallbackUrl = data.launch_url || '';
+            launchBtn.textContent = currentInterceptApp
+                ? `↩️ Назад в ${currentInterceptApp}`
+                : '↩️ Назад в приложение';
+            launchBtn.classList.remove('hidden');
+            pickerEl?.classList.add('hidden');
+        } else {
+            launchBtn.dataset.nativeUrl = '';
+            launchBtn.dataset.fallbackUrl = '';
+            launchBtn.classList.add('hidden');
+            pickerEl?.classList.remove('hidden');
+        }
+    }
+
+    document.getElementById('intercept-main-actions')?.classList.add('hidden');
+    document.getElementById('intercept-god-result')?.classList.add('hidden');
+    document.getElementById('intercept-satan-warning')?.classList.add('hidden');
+    document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
+    document.getElementById('intercept-purpose-granted')?.classList.remove('hidden');
+}
+
+document.getElementById('btn-intercept-work')?.addEventListener('click', async () => {
+    if (!isWorkPassApp(currentInterceptApp)) return;
+    if (cachedDailyVerse && !cachedDailyVerse.read) {
+        hapticNotification('warning');
+        showToast(`Сначала открой JW Library и отметь стих за ${cachedDailyVerse.verse_date_display}`, 'info');
+        return;
+    }
+    const workBtn = document.getElementById('btn-intercept-work');
+    hapticImpact('medium');
+    if (workBtn) workBtn.disabled = true;
+    const data = await sendInterceptChoice('work');
+    if (workBtn) workBtn.disabled = false;
+
+    if (!data || !data.ok) {
+        hapticNotification('error');
+        if (data?.verse_required) {
+            renderDailyVerseUI(data.daily_verse);
+            showToast(data.error, 'info');
+            return;
+        }
+        showToast(data?.error || 'Не удалось открыть пропуск по работе.', 'error');
+        return;
+    }
+
+    hapticNotification('success');
+    showGrantedPassView(data, 'Работа');
+    notifyNative({ type: 'interceptChoice', choice: 'work', sourceApp: currentInterceptApp });
+    loadAllData().catch(() => {});
+});
+
 document.getElementById('btn-intercept-purpose')?.addEventListener('click', () => {
     if (cachedDailyVerse && !cachedDailyVerse.read) {
         hapticNotification('warning');
@@ -1939,43 +2066,7 @@ document.getElementById('btn-intercept-purpose-submit')?.addEventListener('click
     }
 
     hapticNotification('success');
-    const echoEl = document.getElementById('intercept-purpose-echo');
-    if (echoEl) {
-        echoEl.textContent = `Твоя цель: «${data.reason || check.cleaned}»`;
-    }
-    const sessionNote = document.getElementById('intercept-session-note');
-    if (sessionNote) {
-        if (data.session_alert_minutes) {
-            const modeLabel = data.session_alert_minutes >= 60 ? 'выходные' : 'будни';
-            sessionNote.textContent = `⏰ Напоминание остановиться придёт в Telegram через ${data.session_alert_minutes} мин (${modeLabel}).`;
-            sessionNote.classList.remove('hidden');
-        } else {
-            sessionNote.textContent = '';
-            sessionNote.classList.add('hidden');
-        }
-    }
-    const launchBtn = document.getElementById('btn-intercept-launch-app');
-    const pickerEl = document.getElementById('intercept-purpose-app-picker');
-    if (launchBtn) {
-        if (data.launch_url || data.native_url) {
-            launchBtn.href = data.launch_url || data.native_url;
-            launchBtn.dataset.nativeUrl = data.native_url || '';
-            launchBtn.dataset.fallbackUrl = data.launch_url || '';
-            launchBtn.textContent = currentInterceptApp
-                ? `↩️ Назад в ${currentInterceptApp}`
-                : '↩️ Назад в приложение';
-            launchBtn.classList.remove('hidden');
-            pickerEl?.classList.add('hidden');
-        } else {
-            launchBtn.dataset.nativeUrl = '';
-            launchBtn.dataset.fallbackUrl = '';
-            launchBtn.classList.add('hidden');
-            pickerEl?.classList.remove('hidden');
-        }
-    }
-
-    document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
-    document.getElementById('intercept-purpose-granted')?.classList.remove('hidden');
+    showGrantedPassView(data, check.cleaned);
     notifyNative({ type: 'interceptChoice', choice: 'purpose', sourceApp: currentInterceptApp });
     loadAllData().catch(() => {});
 });

@@ -200,8 +200,13 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn("validatePurposeReasonClient", js)
         self.assertIn("renderDailyVerseUI", js)
         self.assertIn("markDailyVerseRead", js)
+        self.assertIn("isWorkPassApp", js)
+        self.assertIn("WORK_PASS_APPS", js)
+        self.assertIn("sendInterceptChoice('work')", js)
 
         self.assertIn('id="btn-intercept-purpose"', html)
+        self.assertIn('id="btn-intercept-work"', html)
+        self.assertIn('id="intercept-granted-title"', html)
         self.assertIn('id="intercept-purpose-panel"', html)
         self.assertIn('id="intercept-purpose-input"', html)
         self.assertIn('id="btn-intercept-purpose-submit"', html)
@@ -468,6 +473,93 @@ class TestPurePathApi(AioHTTPTestCase):
             "GET", f"/api/intercept_pass?fmt=timer_check&app=Discord&token={self.app_token}"
         )
         self.assertEqual(await timer_dc.text(), "IGNORE")
+
+    async def test_work_pass_for_telegram_instagram_threads_without_db_log(self):
+        from main import _INTERCEPT_PASSES, _INTERCEPT_PASS_LIMIT_MINUTES
+
+        _INTERCEPT_PASSES.clear()
+        _INTERCEPT_PASS_LIMIT_MINUTES.clear()
+
+        # Пока не отмечен стих дня, пропуск "по работе" тоже закрыт
+        blocked_verse = await self.client.request(
+            "POST",
+            "/api/intercept_choice",
+            headers={"X-App-Token": self.app_token},
+            json={"choice": "work", "source_app": "Telegram"},
+        )
+        self.assertEqual(blocked_verse.status, 403)
+        self.assertTrue((await blocked_verse.json()).get("verse_required"))
+
+        verse_resp = await self.client.request(
+            "POST",
+            "/api/daily_verse/read",
+            headers={"X-App-Token": self.app_token},
+            json={},
+        )
+        self.assertEqual(verse_resp.status, 200)
+
+        # Для других приложений кнопка "по работе" недоступна
+        for disallowed_app in ("TikTok", "YouTube", "Discord"):
+            bad_app = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "work", "source_app": disallowed_app},
+            )
+            self.assertEqual(bad_app.status, 400, f"Expected 400 for {disallowed_app}")
+
+        # Для Telegram, Instagram и Threads даётся пропуск на 1 час (3600 с) без причины и без записи в БД
+        for allowed_app, expected_session in (
+            ("Telegram", "ALLOW"),
+            ("Instagram", "ALLOW_60"),
+            ("Threads", "ALLOW_60"),
+        ):
+            ok_resp = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "work", "source_app": allowed_app},
+            )
+            self.assertEqual(ok_resp.status, 200, f"Failed for {allowed_app}")
+            data = await ok_resp.json()
+            self.assertTrue(data["success"])
+            self.assertEqual(data["choice"], "work")
+            self.assertEqual(data["reason"], "Работа")
+            self.assertEqual(data["allow_seconds"], 3600)
+
+            sess = await self.client.request(
+                "GET", f"/api/intercept_pass?fmt=session&app={allowed_app}&token={self.app_token}"
+            )
+            self.assertEqual(await sess.text(), expected_session)
+
+            json_pass = await self.client.request(
+                "GET", f"/api/intercept_pass?app={allowed_app}&token={self.app_token}"
+            )
+            json_data = await json_pass.json()
+            self.assertTrue(json_data["allow"])
+            self.assertGreater(json_data["remaining_seconds"], 3500)
+
+        # Рабочий пропуск привязан только к выбранным приложениям и НЕ открывает TikTok
+        tiktok_sess = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=session&app=TikTok&token={self.app_token}"
+        )
+        self.assertEqual(await tiktok_sess.text(), "BLOCK")
+
+        # Никаких записей в JournalEntry быть не должно
+        async with self.session_factory() as session:
+            entries = (
+                await session.execute(select(JournalEntry).where(JournalEntry.user_id == self.user_id))
+            ).scalars().all()
+            self.assertEqual(len(entries), 0)
+
+        # После истечения пропуска таймер снова возвращает REDIRECT для Instagram/Threads
+        _INTERCEPT_PASSES.clear()
+        _INTERCEPT_PASS_LIMIT_MINUTES.clear()
+        for timed_app in ("Instagram", "Threads"):
+            timer_resp = await self.client.request(
+                "GET", f"/api/intercept_pass?fmt=timer_check&app={timed_app}&token={self.app_token}"
+            )
+            self.assertEqual(await timer_resp.text(), "REDIRECT")
 
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):

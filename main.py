@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261203-2")
+    raise web.HTTPFound("/webapp/index.html?v=20261204-1")
 
 
 CLOUDFLARE_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -1000,7 +1000,19 @@ async def handle_api_spiritual_reflection(request):
     })
 
 INTERCEPT_PASS_TTL_SECONDS = 5 * 60
+WORK_PASS_TTL_SECONDS = 60 * 60
 _INTERCEPT_PASSES: dict[tuple[int, str], float] = {}
+_INTERCEPT_PASS_LIMIT_MINUTES: dict[tuple[int, str], int] = {}
+_WORK_PASS_APPS = frozenset({
+    "telegram",
+    "tg",
+    "телеграм",
+    "telegrammessenger",
+    "instagram",
+    "инстаграм",
+    "threads",
+    "тредс",
+})
 
 _APP_LAUNCH_URLS = {
     "instagram": "https://www.instagram.com/",
@@ -1056,11 +1068,16 @@ def _normalize_app_key(source_app: str) -> str:
     return key or "default"
 
 
+def _is_work_pass_app(source_app: str) -> bool:
+    return _normalize_app_key(source_app) in _WORK_PASS_APPS
+
+
 def _prune_expired_intercept_passes(now_ts: float | None = None) -> None:
     now_val = time.time() if now_ts is None else now_ts
     expired = [k for k, exp in _INTERCEPT_PASSES.items() if exp <= now_val]
     for key in expired:
         _INTERCEPT_PASSES.pop(key, None)
+        _INTERCEPT_PASS_LIMIT_MINUTES.pop(key, None)
 
 
 def _validate_purpose_reason(raw_reason: str) -> tuple[str | None, str | None]:
@@ -1228,8 +1245,14 @@ async def handle_api_intercept_choice(request):
 
     choice = str(data.get("choice", "")).strip()
     source_app = str(data.get("source_app", "")).strip()[:64]
-    if choice not in {"god", "satan_prompt", "satan_stop", "purpose"}:
+    if choice not in {"god", "satan_prompt", "satan_stop", "purpose", "work"}:
         return web.json_response({"error": "Invalid choice"}, status=400)
+
+    if choice == "work" and not _is_work_pass_app(source_app):
+        return web.json_response(
+            {"error": "Кнопка «По работе (1 час)» доступна только для Telegram, Instagram и Threads."},
+            status=400,
+        )
 
     validated_reason = None
     if choice == "purpose":
@@ -1243,7 +1266,7 @@ async def handle_api_intercept_choice(request):
             return web.json_response({"error": "User not found"}, status=404)
 
         verse_info = _daily_verse_payload(user)
-        if choice == "purpose" and not verse_info["read"]:
+        if choice in {"purpose", "work"} and not verse_info["read"]:
             return web.json_response(
                 {
                     "error": (
@@ -1256,22 +1279,53 @@ async def handle_api_intercept_choice(request):
                 status=403,
             )
 
-        user.consecutive_missed_checkins = 0
-        if choice == "purpose" and validated_reason:
-            today_local = recovery_tasks.to_user_time(user, recovery_tasks.server_now()).date()
-            app_label = source_app or "PurePath"
-            session.add(
-                JournalEntry(
-                    user_id=user_id,
-                    entry_date=today_local,
-                    content=f"🎯 Вход по делу ({app_label}): {validated_reason}"[:2000],
+        if choice != "work":
+            user.consecutive_missed_checkins = 0
+            if choice == "purpose" and validated_reason:
+                today_local = recovery_tasks.to_user_time(user, recovery_tasks.server_now()).date()
+                app_label = source_app or "PurePath"
+                session.add(
+                    JournalEntry(
+                        user_id=user_id,
+                        entry_date=today_local,
+                        content=f"🎯 Вход по делу ({app_label}): {validated_reason}"[:2000],
+                    )
                 )
-            )
-        await session.commit()
+            await session.commit()
+
         plans = user_plans.plans_payload(await user_plans.get_plans(session, user_id))
-        session_alert_minutes = (
-            _session_limit_minutes(user, source_app) if choice == "purpose" else None
-        )
+        if choice == "purpose":
+            session_alert_minutes = _session_limit_minutes(user, source_app)
+        elif choice == "work":
+            session_alert_minutes = 60 if _is_timed_social_app(source_app) else None
+        else:
+            session_alert_minutes = None
+
+    if choice == "work":
+        now_ts = time.time()
+        _prune_expired_intercept_passes(now_ts)
+        expires_at = now_ts + WORK_PASS_TTL_SECONDS
+        app_key = _normalize_app_key(source_app)
+        _INTERCEPT_PASSES[(user_id, app_key)] = expires_at
+        if session_alert_minutes:
+            _INTERCEPT_PASS_LIMIT_MINUTES[(user_id, app_key)] = session_alert_minutes
+            _schedule_app_session_alert(user_id, source_app or "соцсети", "Работа", session_alert_minutes)
+        else:
+            _INTERCEPT_PASS_LIMIT_MINUTES.pop((user_id, app_key), None)
+        logger.info(f"PurePath intercept choice=work app={source_app or '-'} user={user_id}")
+        return web.json_response({
+            "success": True,
+            "choice": "work",
+            "reason": "Работа",
+            "allow_seconds": WORK_PASS_TTL_SECONDS,
+            "pass_until": int(expires_at),
+            "session_alert_minutes": session_alert_minutes,
+            "launch_url": _resolve_app_launch_url(source_app),
+            "native_url": _resolve_app_native_url(source_app),
+            "message": "Пропуск по работе на 1 час открыт. Запись в журнал не сохранялась.",
+            "plans": plans,
+            "daily_verse": verse_info,
+        })
 
     if choice == "purpose":
         now_ts = time.time()
@@ -1279,8 +1333,10 @@ async def handle_api_intercept_choice(request):
         expires_at = now_ts + INTERCEPT_PASS_TTL_SECONDS
         app_key = _normalize_app_key(source_app)
         _INTERCEPT_PASSES[(user_id, app_key)] = expires_at
+        _INTERCEPT_PASS_LIMIT_MINUTES.pop((user_id, app_key), None)
         if app_key != "default":
             _INTERCEPT_PASSES[(user_id, "default")] = expires_at
+            _INTERCEPT_PASS_LIMIT_MINUTES.pop((user_id, "default"), None)
         if session_alert_minutes and validated_reason:
             _schedule_app_session_alert(user_id, source_app or "соцсети", validated_reason, session_alert_minutes)
         logger.info(f"PurePath intercept choice=purpose app={source_app or '-'} user={user_id}")
@@ -1336,8 +1392,10 @@ async def handle_api_intercept_pass(request):
     source_app = (request.query.get("app") or "").strip()[:64]
     app_key = _normalize_app_key(source_app)
     expires_at = _INTERCEPT_PASSES.get((user_id, app_key), 0.0)
+    matched_key = app_key
     if expires_at <= now_ts and app_key != "default":
         expires_at = _INTERCEPT_PASSES.get((user_id, "default"), 0.0)
+        matched_key = "default"
 
     remaining = max(0, int(round(expires_at - now_ts)))
     is_allowed = remaining > 0
@@ -1358,12 +1416,16 @@ async def handle_api_intercept_pass(request):
         if not is_allowed:
             body_text = "BLOCK"
         elif _is_timed_social_app(source_app):
-            async with db_helper.session_factory() as session:
-                user = await session.get(User, user_id)
-            if user:
-                limit_minutes = _session_limit_minutes(user, source_app) or 30
+            custom_limit = _INTERCEPT_PASS_LIMIT_MINUTES.get((user_id, matched_key))
+            if custom_limit is not None:
+                limit_minutes = custom_limit
             else:
-                limit_minutes = 30 if datetime.now().weekday() < 5 else 60
+                async with db_helper.session_factory() as session:
+                    user = await session.get(User, user_id)
+                if user:
+                    limit_minutes = _session_limit_minutes(user, source_app) or 30
+                else:
+                    limit_minutes = 30 if datetime.now().weekday() < 5 else 60
             body_text = f"ALLOW_{limit_minutes}"
         else:
             body_text = "ALLOW"

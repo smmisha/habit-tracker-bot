@@ -1188,6 +1188,20 @@ textarea:focus, .form-input:focus, .form-select:focus {
     min-height: 48px;
 }
 
+.intercept-btn-work {
+    background: rgba(255, 193, 7, 0.14);
+    color: #ffe082;
+    border: 1px solid rgba(255, 193, 7, 0.45);
+    font-weight: 600;
+    font-size: 14px;
+    min-height: 48px;
+}
+
+.intercept-btn-work:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 .intercept-purpose-box {
     background: rgba(96, 239, 255, 0.06);
     border: 1px solid rgba(96, 239, 255, 0.28);
