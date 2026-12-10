@@ -326,6 +326,7 @@ async function loadAllData() {
         // 2. Рендер дашборда
         renderRecoveryTask(data.recovery_task);
         renderTiming(data.relapse_timing);
+        renderIdleStats(data.idle_time);
         renderPlans(data.plans);
         renderDailyVerseUI(data.daily_verse);
         renderStats(data);
@@ -479,6 +480,216 @@ function renderBars(listId, rows, total) {
         list.appendChild(item);
     });
 }
+
+// Статистика пустого времяпрепровождения по периодам и приложениям
+let cachedIdleStats = null;
+let selectedIdlePeriod = 'today';
+let selectedIdleBreakdown = 'daily';
+
+function formatIdleSessionsWord(count) {
+    const n = Math.abs(Number(count) || 0) % 100;
+    const rem = n % 10;
+    if (n > 10 && n < 20) return `${count} заходов`;
+    if (rem === 1) return `${count} заход`;
+    if (rem >= 2 && rem <= 4) return `${count} захода`;
+    return `${count} заходов`;
+}
+
+function formatIdleMinutesClient(mins) {
+    const m = Math.max(0, Number(mins) || 0);
+    const hours = Math.floor(m / 60);
+    const rem = m % 60;
+    if (hours > 0 && rem > 0) return `${hours} ч ${rem} мин`;
+    if (hours > 0) return `${hours} ч`;
+    return `${rem} мин`;
+}
+
+function renderIdleBarRows(listId, rows, labelKey) {
+    const list = document.getElementById(listId);
+    if (!list) return;
+    list.innerHTML = '';
+    const items = Array.isArray(rows) ? rows : [];
+    if (items.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'sos-text';
+        empty.textContent = 'Нет записей за этот период.';
+        list.appendChild(empty);
+        return;
+    }
+
+    const maxMinutes = Math.max(1, ...items.map((row) => Number(row.minutes) || 0));
+    items.forEach((row) => {
+        const li = document.createElement('li');
+        li.className = 'bar-row';
+        const name = row[labelKey] || 'PurePath';
+        const mins = Number(row.minutes) || 0;
+        const formatted = row.formatted || formatIdleMinutesClient(mins);
+        const sessions = Number(row.sessions) || 0;
+        li.title = `${name}: ${formatted} (${formatIdleSessionsWord(sessions)})`;
+
+        const labelEl = document.createElement('span');
+        labelEl.textContent = name;
+
+        const trackEl = document.createElement('span');
+        trackEl.className = 'bar-track';
+        if (mins > 0) {
+            const fillEl = document.createElement('span');
+            fillEl.className = 'bar-fill';
+            fillEl.style.width = `${(mins / maxMinutes) * 100}%`;
+            trackEl.appendChild(fillEl);
+        }
+
+        const valEl = document.createElement('span');
+        valEl.className = 'bar-value';
+        valEl.textContent = sessions > 0 && mins > 0 ? `${formatted} (${sessions})` : formatted;
+
+        li.append(labelEl, trackEl, valEl);
+        list.appendChild(li);
+    });
+}
+
+function renderIdleStats(idleData) {
+    if (idleData) {
+        cachedIdleStats = idleData;
+    }
+    const stats = cachedIdleStats;
+    if (!stats || !stats.periods) return;
+
+    const activeBanner = document.getElementById('idle-active-banner');
+    const activeBannerText = document.getElementById('idle-active-banner-text');
+    const activeDashBtn = document.getElementById('btn-idle-finish-dashboard');
+    const active = stats.active_session;
+    if (activeBanner && activeBannerText) {
+        if (active) {
+            const remMin = Math.max(1, Math.ceil((active.remaining_seconds || 60) / 60));
+            activeBannerText.textContent = `⏳ Идёт сессия (${active.source_app || 'PurePath'}): план ${active.planned_minutes} мин, осталось ~${remMin} мин`;
+            if (activeDashBtn) activeDashBtn.dataset.idleLogId = String(active.id || '');
+            activeBanner.classList.remove('hidden');
+        } else {
+            activeBanner.classList.add('hidden');
+        }
+    }
+
+    const periodInfo = stats.periods[selectedIdlePeriod] || { minutes: 0, sessions: 0, formatted: '0 мин' };
+    const durEl = document.getElementById('idle-summary-duration');
+    const sessEl = document.getElementById('idle-summary-sessions');
+    const compEl = document.getElementById('idle-summary-compare');
+    if (durEl) durEl.textContent = periodInfo.formatted || formatIdleMinutesClient(periodInfo.minutes);
+    if (sessEl) sessEl.textContent = formatIdleSessionsWord(periodInfo.sessions || 0);
+
+    if (compEl) {
+        if (selectedIdlePeriod === 'week' && stats.periods.prev_week) {
+            const diff = (periodInfo.minutes || 0) - (stats.periods.prev_week.minutes || 0);
+            if (diff > 0) {
+                compEl.textContent = `На ${formatIdleMinutesClient(diff)} больше, чем на прошлых 7 днях.`;
+                compEl.classList.remove('hidden');
+            } else if (diff < 0) {
+                compEl.textContent = `На ${formatIdleMinutesClient(Math.abs(diff))} меньше, чем на прошлых 7 днях.`;
+                compEl.classList.remove('hidden');
+            } else if ((periodInfo.minutes || 0) > 0) {
+                compEl.textContent = 'Столько же, сколько на прошлых 7 днях.';
+                compEl.classList.remove('hidden');
+            } else {
+                compEl.classList.add('hidden');
+            }
+        } else {
+            compEl.classList.add('hidden');
+        }
+    }
+
+    const hasAnyAllTime = (stats.periods.all_time?.sessions || 0) > 0;
+    const emptyMsg = document.getElementById('idle-empty-msg');
+    const detailsWrap = document.getElementById('idle-details-wrap');
+    if (emptyMsg) {
+        if ((periodInfo.sessions || 0) === 0 && !hasAnyAllTime) {
+            emptyMsg.textContent = 'Пока нет записей пустого времяпрепровождения. Кнопка есть на стоп-экране после выбора верности.';
+            emptyMsg.classList.remove('hidden');
+        } else if ((periodInfo.sessions || 0) === 0) {
+            emptyMsg.textContent = 'За этот выбранный период записей пока нет.';
+            emptyMsg.classList.remove('hidden');
+        } else {
+            emptyMsg.classList.add('hidden');
+        }
+    }
+    if (detailsWrap) {
+        detailsWrap.classList.toggle('hidden', !hasAnyAllTime);
+    }
+
+    if (hasAnyAllTime) {
+        const appRows = stats.by_app?.[selectedIdlePeriod] || [];
+        renderIdleBarRows('idle-apps-list', appRows, 'app');
+
+        let periodRows = stats.daily_7d || [];
+        if (selectedIdleBreakdown === 'weekly') {
+            periodRows = stats.weekly_4w || [];
+        } else if (selectedIdleBreakdown === 'monthly') {
+            periodRows = stats.monthly_6m || [];
+        }
+        renderIdleBarRows('idle-periods-list', periodRows, 'label');
+    }
+}
+
+document.querySelectorAll('#idle-period-tabs .idle-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        hapticSelection();
+        selectedIdlePeriod = btn.dataset.idlePeriod || 'today';
+        document.querySelectorAll('#idle-period-tabs .idle-tab-btn').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+        });
+        renderIdleStats();
+    });
+});
+
+document.querySelectorAll('#idle-breakdown-tabs .idle-subtab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        hapticSelection();
+        selectedIdleBreakdown = btn.dataset.idleBreakdown || 'daily';
+        document.querySelectorAll('#idle-breakdown-tabs .idle-subtab-btn').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+        });
+        renderIdleStats();
+    });
+});
+
+async function finishActiveIdleSession(logId, triggerBtn, { closeModal = false } = {}) {
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+        const body = logId ? { log_id: Number(logId) } : {};
+        const resp = await apiFetch('/api/idle_time/finish', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const payload = await resp.json().catch(() => null);
+        if (!resp.ok || !payload?.success) {
+            hapticNotification('error');
+            showToast(payload?.error || 'Не удалось завершить сессию.', 'error');
+            return false;
+        }
+        hapticNotification('success');
+        if (payload.idle_time) {
+            renderIdleStats(payload.idle_time);
+        }
+        showToast(payload.message || 'Время зафиксировано.', 'success');
+        if (closeModal) {
+            closeIntercept();
+            switchTab('dashboard');
+        }
+        return true;
+    } catch (e) {
+        console.error('Finish idle session error:', e);
+        hapticNotification('error');
+        showToast('Ошибка сети при завершении сессии.', 'error');
+        return false;
+    } finally {
+        if (triggerBtn) triggerBtn.disabled = false;
+    }
+}
+
+document.getElementById('btn-idle-finish-dashboard')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    finishActiveIdleSession(btn.dataset.idleLogId || '', btn);
+});
 
 // Планы «если…, то…» и причины «Ради чего»
 const MAX_PLANS_PER_KIND = 5;
@@ -1648,6 +1859,7 @@ function renderDailyVerseUI(verseInfo) {
     const gateLink = document.getElementById('btn-intercept-open-jwlibrary');
     const doneBadge = document.getElementById('intercept-verse-done-badge');
     const purposeBtn = document.getElementById('btn-intercept-purpose');
+    const idleBtn = document.getElementById('btn-intercept-idle');
 
     if (info.read) {
         gateBox?.classList.add('hidden');
@@ -1658,6 +1870,10 @@ function renderDailyVerseUI(verseInfo) {
         if (purposeBtn) {
             purposeBtn.disabled = false;
             purposeBtn.textContent = '🎯 Захожу по делу';
+        }
+        if (idleBtn) {
+            idleBtn.disabled = false;
+            idleBtn.textContent = '⏳ Пустое времяпрепровождение';
         }
         updateWorkPassButtonUI(true);
     } else {
@@ -1670,6 +1886,10 @@ function renderDailyVerseUI(verseInfo) {
         if (purposeBtn) {
             purposeBtn.disabled = true;
             purposeBtn.textContent = '🔒 Захожу по делу (сначала стих дня)';
+        }
+        if (idleBtn) {
+            idleBtn.disabled = true;
+            idleBtn.textContent = '🔒 Пустое времяпрепровождение (сначала стих дня)';
         }
         updateWorkPassButtonUI(false);
     }
@@ -1802,7 +2022,9 @@ function openIntercept(sourceApp = '') {
     document.getElementById('intercept-satan-confirm')?.classList.add('hidden');
     document.getElementById('intercept-satan-warning')?.classList.add('hidden');
     document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
+    document.getElementById('intercept-idle-panel')?.classList.add('hidden');
     document.getElementById('intercept-purpose-granted')?.classList.add('hidden');
+    document.getElementById('btn-intercept-idle-finish')?.classList.add('hidden');
     const purposeInput = document.getElementById('intercept-purpose-input');
     if (purposeInput) purposeInput.value = '';
     const purposeErr = document.getElementById('intercept-purpose-error');
@@ -1847,8 +2069,10 @@ function validatePurposeReasonClient(raw) {
 async function sendInterceptChoice(choice, extra = {}) {
     const hasAuth = Boolean((tg && tg.initData) || getAppToken());
     if (!hasAuth) {
-        if (choice === 'purpose' || choice === 'work') {
-            const label = choice === 'work' ? 'на 1 час' : 'на 5 минут';
+        if (choice === 'purpose' || choice === 'work' || choice === 'idle') {
+            const label = choice === 'work'
+                ? 'на 1 час'
+                : (choice === 'idle' ? `на ${extra.duration_minutes || 15} мин` : 'на 5 минут');
             return {
                 ok: false,
                 error: `Сначала вставь токен из команды /app на главном экране PurePath (или в Настройках) — без него пропуск ${label} не сохранится на сервере.`
@@ -1919,35 +2143,61 @@ document.getElementById('btn-dashboard-verse-done')?.addEventListener('click', (
 
 function showGrantedPassView(data, fallbackReason = '') {
     const isWork = data?.choice === 'work';
+    const isIdle = data?.choice === 'idle';
     const titleEl = document.getElementById('intercept-granted-title');
     if (titleEl) {
-        titleEl.textContent = isWork
-            ? '💼 Пропуск по работе на 1 час открыт'
-            : '✅ Пропуск на 5 минут открыт';
+        if (isWork) {
+            titleEl.textContent = '💼 Пропуск по работе на 1 час открыт';
+        } else if (isIdle) {
+            titleEl.textContent = `⏳ Пропуск на ${data?.duration_minutes || 15} мин открыт`;
+        } else {
+            titleEl.textContent = '✅ Пропуск на 5 минут открыт';
+        }
     }
     const echoEl = document.getElementById('intercept-purpose-echo');
     if (echoEl) {
-        echoEl.textContent = isWork
-            ? 'Причина: работа (без записи в журнал)'
-            : `Твоя цель: «${data?.reason || fallbackReason}»`;
+        if (isWork) {
+            echoEl.textContent = 'Причина: работа (без записи в журнал)';
+        } else if (isIdle) {
+            echoEl.textContent = 'Режим: пустое времяпрепровождение (учтено в статистике)';
+        } else {
+            echoEl.textContent = `Твоя цель: «${data?.reason || fallbackReason}»`;
+        }
     }
     const hintEl = document.getElementById('intercept-granted-hint');
     if (hintEl) {
-        hintEl.textContent = isWork
-            ? 'Доступ к этому приложению открыт на 1 час.'
-            : 'Сделай только то, что написал, и не открывай ленту.';
+        if (isWork) {
+            hintEl.textContent = 'Доступ к этому приложению открыт на 1 час.';
+        } else if (isIdle) {
+            hintEl.textContent = 'Отсчёт пошёл. Если выйдешь раньше, нажми «Закончил раньше» — сохранится только реальное время.';
+        } else {
+            hintEl.textContent = 'Сделай только то, что написал, и не открывай ленту.';
+        }
     }
     const sessionNote = document.getElementById('intercept-session-note');
     if (sessionNote) {
         if (data?.session_alert_minutes) {
             const modeLabel = isWork
                 ? 'рабочий пропуск на 1 час'
-                : (data.session_alert_minutes >= 60 ? 'выходные' : 'будни');
+                : (isIdle
+                    ? `пустое время (${data.session_alert_minutes} мин)`
+                    : (data.session_alert_minutes >= 60 ? 'выходные' : 'будни'));
             sessionNote.textContent = `⏰ Напоминание остановиться придёт в Telegram через ${data.session_alert_minutes} мин (${modeLabel}).`;
             sessionNote.classList.remove('hidden');
         } else {
             sessionNote.textContent = '';
             sessionNote.classList.add('hidden');
+        }
+    }
+    const idleFinishBtn = document.getElementById('btn-intercept-idle-finish');
+    if (idleFinishBtn) {
+        if (isIdle && data?.idle_log_id) {
+            idleFinishBtn.dataset.idleLogId = String(data.idle_log_id);
+            idleFinishBtn.disabled = false;
+            idleFinishBtn.classList.remove('hidden');
+        } else {
+            idleFinishBtn.dataset.idleLogId = '';
+            idleFinishBtn.classList.add('hidden');
         }
     }
     const launchBtn = document.getElementById('btn-intercept-launch-app');
@@ -1974,8 +2224,67 @@ function showGrantedPassView(data, fallbackReason = '') {
     document.getElementById('intercept-god-result')?.classList.add('hidden');
     document.getElementById('intercept-satan-warning')?.classList.add('hidden');
     document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
+    document.getElementById('intercept-idle-panel')?.classList.add('hidden');
     document.getElementById('intercept-purpose-granted')?.classList.remove('hidden');
 }
+
+document.getElementById('btn-intercept-idle')?.addEventListener('click', () => {
+    if (cachedDailyVerse && !cachedDailyVerse.read) {
+        hapticNotification('warning');
+        showToast(`Сначала открой JW Library и отметь стих за ${cachedDailyVerse.verse_date_display}`, 'info');
+        return;
+    }
+    hapticImpact('medium');
+    document.getElementById('intercept-main-actions')?.classList.add('hidden');
+    document.getElementById('intercept-god-result')?.classList.add('hidden');
+    document.getElementById('intercept-satan-warning')?.classList.add('hidden');
+    document.getElementById('intercept-purpose-panel')?.classList.add('hidden');
+    document.getElementById('intercept-purpose-granted')?.classList.add('hidden');
+    document.getElementById('intercept-idle-panel')?.classList.remove('hidden');
+});
+
+document.getElementById('btn-intercept-idle-cancel')?.addEventListener('click', () => {
+    hapticImpact('light');
+    document.getElementById('intercept-idle-panel')?.classList.add('hidden');
+    document.getElementById('intercept-god-result')?.classList.remove('hidden');
+});
+
+document.querySelectorAll('.intercept-idle-duration-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+        const minutes = Number(btn.dataset.idleMinutes || 15);
+        const allBtns = Array.from(document.querySelectorAll('.intercept-idle-duration-btn'));
+        hapticImpact('medium');
+        allBtns.forEach((b) => { b.disabled = true; });
+        const data = await sendInterceptChoice('idle', { duration_minutes: minutes });
+        allBtns.forEach((b) => { b.disabled = false; });
+
+        if (!data || !data.ok) {
+            hapticNotification('error');
+            if (data?.verse_required) {
+                renderDailyVerseUI(data.daily_verse);
+                document.getElementById('intercept-idle-panel')?.classList.add('hidden');
+                document.getElementById('intercept-god-result')?.classList.remove('hidden');
+                showToast(data.error, 'info');
+                return;
+            }
+            showToast(data?.error || 'Не удалось открыть пропуск.', 'error');
+            return;
+        }
+
+        hapticNotification('success');
+        if (data.idle_time) {
+            renderIdleStats(data.idle_time);
+        }
+        showGrantedPassView(data, 'Пустое времяпрепровождение');
+        notifyNative({ type: 'interceptChoice', choice: 'idle', sourceApp: currentInterceptApp });
+        loadAllData().catch(() => {});
+    });
+});
+
+document.getElementById('btn-intercept-idle-finish')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    finishActiveIdleSession(btn.dataset.idleLogId || '', btn, { closeModal: true });
+});
 
 document.getElementById('btn-intercept-work')?.addEventListener('click', async () => {
     if (!isWorkPassApp(currentInterceptApp)) return;

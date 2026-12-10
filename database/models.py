@@ -61,6 +61,7 @@ class User(Base):
     slip_events: Mapped[List["SlipEvent"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     recovery_tasks: Mapped[List["RecoveryTask"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     plans: Mapped[List["UserPlan"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    idle_time_logs: Mapped[List["IdleTimeLog"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class RelapseLog(Base):
@@ -150,6 +151,22 @@ class UserPlan(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
 
     user: Mapped["User"] = relationship(back_populates="plans")
+
+
+class IdleTimeLog(Base):
+    """Учёт времени, потраченного впустую через стоп-экран PurePath"""
+    __tablename__ = "idle_time_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"))
+    entry_date: Mapped[date] = mapped_column(Date, default=date.today)
+    source_app: Mapped[str] = mapped_column(String(64), default="PurePath")
+    started_at: Mapped[datetime] = mapped_column(DateTime)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    planned_minutes: Mapped[int] = mapped_column(default=15)
+    duration_minutes: Mapped[int] = mapped_column(default=15)
+
+    user: Mapped["User"] = relationship(back_populates="idle_time_logs")
 
 
 class SystemMigration(Base):

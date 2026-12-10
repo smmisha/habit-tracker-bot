@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Стили -->
-    <link rel="stylesheet" href="style.css?v=20261204-1">
+    <link rel="stylesheet" href="style.css?v=20261210-1">
     <!-- Telegram WebApp JS SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Chart.js для графиков -->
@@ -190,6 +190,42 @@
                     <ul class="bar-list bar-list-short" id="timing-weekdays"></ul>
                 </div>
                 <p class="sos-text hidden" id="timing-note">Срывы, отмеченные задним числом, не учитываются: их время условное.</p>
+            </section>
+
+            <!-- Пустое времяпрепровождение по периодам -->
+            <section class="dashboard-section glass" id="idle-time-section">
+                <h2 class="section-title">⏳ Пустое времяпрепровождение</h2>
+                <div id="idle-active-banner" class="idle-active-banner hidden">
+                    <span id="idle-active-banner-text"></span>
+                    <button type="button" class="btn btn-secondary idle-finish-btn" id="btn-idle-finish-dashboard">⏹ Закончить сейчас</button>
+                </div>
+                <div class="idle-tabs" id="idle-period-tabs" role="tablist" aria-label="Период статистики">
+                    <button type="button" class="idle-tab-btn active" data-idle-period="today">Сегодня</button>
+                    <button type="button" class="idle-tab-btn" data-idle-period="week">7 дней</button>
+                    <button type="button" class="idle-tab-btn" data-idle-period="month">30 дней</button>
+                    <button type="button" class="idle-tab-btn" data-idle-period="all_time">Всё время</button>
+                </div>
+                <div class="idle-summary-card" id="idle-period-summary">
+                    <div class="idle-summary-main">
+                        <span class="idle-summary-value" id="idle-summary-duration">0 мин</span>
+                        <span class="idle-summary-sessions" id="idle-summary-sessions">0 заходов</span>
+                    </div>
+                    <p class="idle-summary-compare hidden" id="idle-summary-compare"></p>
+                </div>
+                <p class="sos-text" id="idle-empty-msg">Пока нет записей пустого времяпрепровождения за этот период.</p>
+                <div id="idle-details-wrap" class="hidden">
+                    <h3 class="sub-title">По приложениям</h3>
+                    <ul class="bar-list bar-list-idle" id="idle-apps-list"></ul>
+                    <div class="idle-breakdown-head">
+                        <h3 class="sub-title" style="margin: 0;">По периодам</h3>
+                        <div class="idle-subtabs" id="idle-breakdown-tabs">
+                            <button type="button" class="idle-subtab-btn active" data-idle-breakdown="daily">Дни</button>
+                            <button type="button" class="idle-subtab-btn" data-idle-breakdown="weekly">Недели</button>
+                            <button type="button" class="idle-subtab-btn" data-idle-breakdown="monthly">Месяцы</button>
+                        </div>
+                    </div>
+                    <ul class="bar-list bar-list-idle" id="idle-periods-list"></ul>
+                </div>
             </section>
         </div>
 
@@ -589,8 +625,30 @@
                             <a href="https://www.google.com/" target="_blank" rel="noopener" class="intercept-app-chip">Safari</a>
                         </div>
                     </div>
+                    <button type="button" class="btn intercept-btn-idle-finish hidden" id="btn-intercept-idle-finish">
+                        ⏹ Закончил раньше — зафиксировать время
+                    </button>
                     <button type="button" class="btn btn-secondary" id="btn-intercept-purpose-dashboard">
                         📊 Закрыть и вернуться в трекер
+                    </button>
+                </div>
+            </div>
+
+            <!-- Выбор длительности при «Пустое времяпрепровождение» -->
+            <div id="intercept-idle-panel" class="intercept-panel intercept-idle-box hidden">
+                <p class="intercept-idle-title">⏳ Пустое времяпрепровождение</p>
+                <p class="intercept-result-msg">
+                    Причину писать не нужно — выбери, на сколько заходишь. Это время запишется в статистику по периодам.
+                </p>
+                <div class="idle-duration-grid" id="intercept-idle-durations">
+                    <button type="button" class="btn intercept-idle-duration-btn" data-idle-minutes="10">10 мин</button>
+                    <button type="button" class="btn intercept-idle-duration-btn" data-idle-minutes="15">15 мин</button>
+                    <button type="button" class="btn intercept-idle-duration-btn" data-idle-minutes="30">30 мин</button>
+                    <button type="button" class="btn intercept-idle-duration-btn" data-idle-minutes="60">60 мин</button>
+                </div>
+                <div class="intercept-actions">
+                    <button type="button" class="btn btn-secondary" id="btn-intercept-idle-cancel">
+                        ✋ Нет, остаться в трекере
                     </button>
                 </div>
             </div>
@@ -621,6 +679,7 @@
                     <button type="button" class="btn btn-primary" id="btn-intercept-to-spiritual">📖 Открыть духовное подкрепление</button>
                     <button type="button" class="btn intercept-btn-purpose" id="btn-intercept-purpose">🎯 Захожу по делу</button>
                     <button type="button" class="btn intercept-btn-work hidden" id="btn-intercept-work">💼 По работе (1 час)</button>
+                    <button type="button" class="btn intercept-btn-idle" id="btn-intercept-idle">⏳ Пустое времяпрепровождение</button>
                     <button type="button" class="btn btn-secondary" id="btn-intercept-to-dashboard">📊 Закрыть и перейти в трекер</button>
                 </div>
             </div>
@@ -651,6 +710,6 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Логика работы приложения -->
-    <script src="js/app.js?v=20261204-1"></script>
+    <script src="js/app.js?v=20261210-1"></script>
 </body>
 </html>

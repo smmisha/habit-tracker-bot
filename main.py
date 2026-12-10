@@ -36,7 +36,7 @@ from handlers.journal import router as journal_router
 from handlers.recovery import router as recovery_router
 from services.userbot_client import userbot
 from services.scheduler import setup_scheduler, scheduler
-from services import recovery_tasks, relapse_stats, sos_cards, user_plans, app_auth
+from services import recovery_tasks, relapse_stats, sos_cards, user_plans, app_auth, idle_stats
 
 async def set_commands(bot: Bot):
     """Настройка команд меню бота"""
@@ -159,7 +159,7 @@ import re
 import time
 from urllib.parse import parse_qsl
 from datetime import datetime, date, timedelta
-from database.models import User, CheckInLog, RelapseLog, JournalEntry
+from database.models import User, CheckInLog, RelapseLog, JournalEntry, IdleTimeLog
 
 # Сколько живет подпись Telegram с момента открытия Mini App
 INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261204-1")
+    raise web.HTTPFound("/webapp/index.html?v=20261210-1")
 
 
 CLOUDFLARE_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -493,6 +493,8 @@ async def handle_api_stats(request):
         
         open_task = await recovery_tasks.get_open_task(session, user_id)
         recovery_task = recovery_tasks.task_payload(user, open_task) if open_task else None
+        idle_logs = await idle_stats.get_user_idle_logs(session, user_id)
+        idle_time_data = idle_stats.build_idle_stats(user, idle_logs)
 
         from services.ai_service import ai_service
         ai_quote = await ai_service.generate_daily_motivational_quote(days)
@@ -508,6 +510,7 @@ async def handle_api_stats(request):
             "relapse_timing": timing,
             "plans": plans,
             "daily_verse": _daily_verse_payload(user),
+            "idle_time": idle_time_data,
             "quote": ai_quote
         })
 
@@ -1166,6 +1169,12 @@ async def send_app_session_alert(user_id: int, app_label: str, reason: str, minu
 
     safe_app = html.escape(app_label or "соцсети")
     safe_reason = html.escape(reason or "вход по делу")
+    if reason == "Пустое времяпрепровождение":
+        reason_line = f"Запланированное пустое время ({minutes} мин) закончилось."
+    elif reason == "Работа":
+        reason_line = f"Рабочий пропуск на {minutes} мин завершён."
+    else:
+        reason_line = f"Ты заходил по делу: <i>«{safe_reason}»</i>."
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -1181,7 +1190,7 @@ async def send_app_session_alert(user_id: int, app_label: str, reason: str, minu
             chat_id=user_id,
             text=(
                 f"⏰ <b>Прошло {minutes} мин в {safe_app}</b>\n\n"
-                f"Ты заходил по делу: <i>«{safe_reason}»</i>.\n"
+                f"{reason_line}\n"
                 "Пора остановиться, закрыть приложение и вернуться к выбору пути."
             ),
             reply_markup=keyboard,
@@ -1245,7 +1254,7 @@ async def handle_api_intercept_choice(request):
 
     choice = str(data.get("choice", "")).strip()
     source_app = str(data.get("source_app", "")).strip()[:64]
-    if choice not in {"god", "satan_prompt", "satan_stop", "purpose", "work"}:
+    if choice not in {"god", "satan_prompt", "satan_stop", "purpose", "work", "idle"}:
         return web.json_response({"error": "Invalid choice"}, status=400)
 
     if choice == "work" and not _is_work_pass_app(source_app):
@@ -1254,19 +1263,27 @@ async def handle_api_intercept_choice(request):
             status=400,
         )
 
+    idle_minutes = 0
+    if choice == "idle":
+        idle_minutes, duration_err = idle_stats.validate_idle_duration(data.get("duration_minutes"))
+        if duration_err:
+            return web.json_response({"error": duration_err}, status=400)
+
     validated_reason = None
     if choice == "purpose":
         validated_reason, reason_err = _validate_purpose_reason(data.get("reason", ""))
         if reason_err:
             return web.json_response({"error": reason_err}, status=400)
 
+    idle_row = None
+    idle_time_data = None
     async with db_helper.session_factory() as session:
         user = await session.get(User, user_id)
         if not user:
             return web.json_response({"error": "User not found"}, status=404)
 
         verse_info = _daily_verse_payload(user)
-        if choice in {"purpose", "work"} and not verse_info["read"]:
+        if choice in {"purpose", "work", "idle"} and not verse_info["read"]:
             return web.json_response(
                 {
                     "error": (
@@ -1279,10 +1296,35 @@ async def handle_api_intercept_choice(request):
                 status=403,
             )
 
-        if choice != "work":
+        now_srv = recovery_tasks.server_now()
+        if choice in {"purpose", "work", "idle"}:
+            # Закрываем прошлую активную «пустую» сессию при новом пропуске, чтобы минуты не накладывались
+            closed_prev = await idle_stats.close_active_idle_logs(session, user_id, now_srv=now_srv)
+            if choice == "work" and closed_prev:
+                await session.commit()
+
+        if choice == "idle":
+            today_local = recovery_tasks.to_user_time(user, now_srv).date()
+            app_label = source_app or "PurePath"
+            user.consecutive_missed_checkins = 0
+            idle_row = IdleTimeLog(
+                user_id=user_id,
+                entry_date=today_local,
+                source_app=app_label,
+                started_at=now_srv,
+                planned_minutes=idle_minutes,
+                duration_minutes=idle_minutes,
+            )
+            session.add(idle_row)
+            await session.commit()
+            await session.refresh(idle_row)
+            idle_time_data = idle_stats.build_idle_stats(
+                user, await idle_stats.get_user_idle_logs(session, user_id), now_srv=now_srv
+            )
+        elif choice != "work":
             user.consecutive_missed_checkins = 0
             if choice == "purpose" and validated_reason:
-                today_local = recovery_tasks.to_user_time(user, recovery_tasks.server_now()).date()
+                today_local = recovery_tasks.to_user_time(user, now_srv).date()
                 app_label = source_app or "PurePath"
                 session.add(
                     JournalEntry(
@@ -1298,8 +1340,44 @@ async def handle_api_intercept_choice(request):
             session_alert_minutes = _session_limit_minutes(user, source_app)
         elif choice == "work":
             session_alert_minutes = 60 if _is_timed_social_app(source_app) else None
+        elif choice == "idle":
+            session_alert_minutes = idle_minutes if _is_timed_social_app(source_app) else None
         else:
             session_alert_minutes = None
+
+    if choice == "idle":
+        now_ts = time.time()
+        _prune_expired_intercept_passes(now_ts)
+        allow_seconds = idle_minutes * 60
+        expires_at = now_ts + allow_seconds
+        app_key = _normalize_app_key(source_app)
+        _INTERCEPT_PASSES[(user_id, app_key)] = expires_at
+        if session_alert_minutes:
+            _INTERCEPT_PASS_LIMIT_MINUTES[(user_id, app_key)] = session_alert_minutes
+            _schedule_app_session_alert(
+                user_id, source_app or "соцсети", "Пустое времяпрепровождение", session_alert_minutes
+            )
+        else:
+            _INTERCEPT_PASS_LIMIT_MINUTES.pop((user_id, app_key), None)
+        logger.info(
+            f"PurePath intercept choice=idle minutes={idle_minutes} app={source_app or '-'} user={user_id}"
+        )
+        return web.json_response({
+            "success": True,
+            "choice": "idle",
+            "reason": "Пустое времяпрепровождение",
+            "idle_log_id": idle_row.id if idle_row else None,
+            "duration_minutes": idle_minutes,
+            "allow_seconds": allow_seconds,
+            "pass_until": int(expires_at),
+            "session_alert_minutes": session_alert_minutes,
+            "launch_url": _resolve_app_launch_url(source_app),
+            "native_url": _resolve_app_native_url(source_app),
+            "message": f"Пропуск на {idle_minutes} мин открыт. Время запишется в статистику.",
+            "plans": plans,
+            "daily_verse": verse_info,
+            "idle_time": idle_time_data,
+        })
 
     if choice == "work":
         now_ts = time.time()
@@ -1453,6 +1531,52 @@ async def handle_api_intercept_pass(request):
     )
 
 
+async def handle_api_idle_finish(request):
+    """Завершает текущую активную сессию пустого времяпрепровождения и фиксирует реальное время."""
+    user_id, err_resp = extract_authenticated_user_id(request)
+    if err_resp:
+        return err_resp
+
+    log_id = None
+    try:
+        data = await request.json()
+        if isinstance(data, dict) and data.get("log_id") is not None:
+            log_id = int(data["log_id"])
+    except (ValueError, TypeError):
+        log_id = None
+
+    async with db_helper.session_factory() as session:
+        user = await session.get(User, user_id)
+        if not user:
+            return web.json_response({"error": "User not found"}, status=404)
+
+        now_srv = recovery_tasks.server_now()
+        closed_rows = await idle_stats.close_active_idle_logs(
+            session, user_id, now_srv=now_srv, log_id=log_id
+        )
+        await session.commit()
+        idle_logs = await idle_stats.get_user_idle_logs(session, user_id)
+        idle_time_data = idle_stats.build_idle_stats(user, idle_logs, now_srv=now_srv)
+
+    for row in closed_rows:
+        key = _normalize_app_key(row.source_app)
+        _INTERCEPT_PASSES.pop((user_id, key), None)
+        _INTERCEPT_PASS_LIMIT_MINUTES.pop((user_id, key), None)
+
+    closed_minutes = sum(int(row.duration_minutes or 0) for row in closed_rows)
+    return web.json_response({
+        "success": True,
+        "closed_count": len(closed_rows),
+        "closed_minutes": closed_minutes,
+        "idle_time": idle_time_data,
+        "message": (
+            f"Сессия завершена: зафиксировано {idle_stats.format_minutes(closed_minutes)}."
+            if closed_rows
+            else "Активная сессия уже завершена."
+        ),
+    })
+
+
 def create_web_app() -> web.Application:
     """Собирает маршруты API и статику WebApp (тесты используют это же приложение)"""
     app = web.Application(middlewares=[no_cache_webapp_middleware])
@@ -1476,6 +1600,7 @@ def create_web_app() -> web.Application:
         web.post("/api/initiate_relapse", handle_api_log_relapse),
         web.post("/api/panic", handle_api_manage_panic),
         web.post("/api/intercept_choice", handle_api_intercept_choice),
+        web.post("/api/idle_time/finish", handle_api_idle_finish),
         web.post("/api/daily_verse/read", handle_api_mark_daily_verse_read),
         web.get("/api/intercept_pass", handle_api_intercept_pass),
         web.post("/api/intercept_pass", handle_api_intercept_pass),

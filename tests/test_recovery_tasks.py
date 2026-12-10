@@ -428,6 +428,7 @@ class TestInitDb(unittest.IsolatedAsyncioTestCase):
             "ALTER TABLE relapse_logs ADD COLUMN IF NOT EXISTS is_late_mark BOOLEAN DEFAULT FALSE",
             "ALTER TABLE recovery_tasks ENABLE ROW LEVEL SECURITY",
             "ALTER TABLE user_plans ENABLE ROW LEVEL SECURITY",
+            "ALTER TABLE idle_time_logs ENABLE ROW LEVEL SECURITY",
         ])
 
 

@@ -94,7 +94,7 @@ class DatabaseHelper:
         # Защита строк закрывает новые таблицы от публичного API Supabase.
         # Бот подключается владельцем, поэтому ему она не мешает; повторный вызов безопасен.
         if is_postgres:
-            for table in ("recovery_tasks", "user_plans"):
+            for table in ("recovery_tasks", "user_plans", "idle_time_logs"):
                 try:
                     async with self.engine.begin() as conn:
                         await conn.execute(text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
@@ -245,7 +245,7 @@ class DatabaseHelper:
         from sqlalchemy import select, update, delete, and_
         from database.models import (
             User, RelapseLog, CheckInLog, JournalEntry,
-            SlipEvent, RecoveryTask, UserPlan, SystemMigration
+            SlipEvent, RecoveryTask, UserPlan, IdleTimeLog, SystemMigration
         )
         import logging
         logger = logging.getLogger(__name__)
@@ -318,7 +318,7 @@ class DatabaseHelper:
                     )
                 )
 
-            for model in (RelapseLog, CheckInLog, JournalEntry, SlipEvent, RecoveryTask, UserPlan):
+            for model in (RelapseLog, CheckInLog, JournalEntry, SlipEvent, RecoveryTask, UserPlan, IdleTimeLog):
                 await session.execute(
                     update(model).where(model.user_id == old_user_id).values(user_id=new_user_id)
                 )

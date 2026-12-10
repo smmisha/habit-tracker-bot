@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from config.config import settings
 from database.db_helper import db_helper
-from database.models import Base, JournalEntry, User, UserPlan
+from database.models import Base, IdleTimeLog, JournalEntry, User, UserPlan
 from handlers import common
 from main import create_web_app
 from services.app_auth import APP_TOKEN_MAX_AGE_SECONDS, generate_app_token, validate_app_token
@@ -203,9 +203,16 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn("isWorkPassApp", js)
         self.assertIn("WORK_PASS_APPS", js)
         self.assertIn("sendInterceptChoice('work')", js)
+        self.assertIn("sendInterceptChoice('idle'", js)
+        self.assertIn("renderIdleStats", js)
+        self.assertIn("finishActiveIdleSession", js)
 
         self.assertIn('id="btn-intercept-purpose"', html)
         self.assertIn('id="btn-intercept-work"', html)
+        self.assertIn('id="btn-intercept-idle"', html)
+        self.assertIn('id="intercept-idle-panel"', html)
+        self.assertIn('id="btn-intercept-idle-finish"', html)
+        self.assertIn('id="idle-time-section"', html)
         self.assertIn('id="intercept-granted-title"', html)
         self.assertIn('id="intercept-purpose-panel"', html)
         self.assertIn('id="intercept-purpose-input"', html)
@@ -560,6 +567,170 @@ class TestPurePathApi(AioHTTPTestCase):
                 "GET", f"/api/intercept_pass?fmt=timer_check&app={timed_app}&token={self.app_token}"
             )
             self.assertEqual(await timer_resp.text(), "REDIRECT")
+
+    async def test_idle_time_pass_tracking_periods_and_early_finish(self):
+        from main import _INTERCEPT_PASSES, _INTERCEPT_PASS_LIMIT_MINUTES
+        from services import idle_stats, recovery_tasks
+
+        _INTERCEPT_PASSES.clear()
+        _INTERCEPT_PASS_LIMIT_MINUTES.clear()
+
+        # До отметки стиха дня кнопка пустого времяпрепровождения тоже закрыта
+        blocked_resp = await self.client.request(
+            "POST",
+            "/api/intercept_choice",
+            headers={"X-App-Token": self.app_token},
+            json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 15},
+        )
+        self.assertEqual(blocked_resp.status, 403)
+        self.assertTrue((await blocked_resp.json()).get("verse_required"))
+
+        verse_resp = await self.client.request(
+            "POST",
+            "/api/daily_verse/read",
+            headers={"X-App-Token": self.app_token},
+            json={},
+        )
+        self.assertEqual(verse_resp.status, 200)
+
+        # Недопустимая длительность отклоняется
+        bad_dur = await self.client.request(
+            "POST",
+            "/api/intercept_choice",
+            headers={"X-App-Token": self.app_token},
+            json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 99},
+        )
+        self.assertEqual(bad_dur.status, 400)
+
+        # Допустимый выбор на 30 мин без ввода текстовой причины
+        idle_resp = await self.client.request(
+            "POST",
+            "/api/intercept_choice",
+            headers={"X-App-Token": self.app_token},
+            json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 30},
+        )
+        self.assertEqual(idle_resp.status, 200)
+        payload = await idle_resp.json()
+        self.assertTrue(payload["success"])
+        self.assertEqual(payload["choice"], "idle")
+        self.assertEqual(payload["duration_minutes"], 30)
+        self.assertEqual(payload["allow_seconds"], 1800)
+        self.assertIsNotNone(payload["idle_log_id"])
+
+        # В JournalEntry текстовая заметка не дублируется
+        async with self.session_factory() as session:
+            journal_entries = (
+                await session.execute(select(JournalEntry).where(JournalEntry.user_id == self.user_id))
+            ).scalars().all()
+            self.assertEqual(len(journal_entries), 0)
+            idle_rows = (
+                await session.execute(select(IdleTimeLog).where(IdleTimeLog.user_id == self.user_id))
+            ).scalars().all()
+            self.assertEqual(len(idle_rows), 1)
+            self.assertEqual(idle_rows[0].source_app, "YouTube")
+            self.assertEqual(idle_rows[0].planned_minutes, 30)
+
+        # Пропуск активен только для YouTube и на 30 мин
+        yt_sess = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=session&app=YouTube&token={self.app_token}"
+        )
+        self.assertEqual(await yt_sess.text(), "ALLOW_30")
+        tt_sess = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=session&app=TikTok&token={self.app_token}"
+        )
+        self.assertEqual(await tt_sess.text(), "BLOCK")
+
+        stats_resp = await self.client.request("GET", "/api/stats", headers={"X-App-Token": self.app_token})
+        self.assertEqual(stats_resp.status, 200)
+        stats_data = await stats_resp.json()
+        self.assertIsNotNone(stats_data["idle_time"]["active_session"])
+        self.assertEqual(stats_data["idle_time"]["active_session"]["source_app"], "YouTube")
+        self.assertEqual(stats_data["idle_time"]["periods"]["today"]["sessions"], 1)
+
+        # Эмулируем досрочное завершение спустя 12 минут
+        async with self.session_factory() as session:
+            row = await session.get(IdleTimeLog, payload["idle_log_id"])
+            row.started_at = recovery_tasks.server_now() - timedelta(minutes=12)
+            await session.commit()
+
+        finish_resp = await self.client.request(
+            "POST",
+            "/api/idle_time/finish",
+            headers={"X-App-Token": self.app_token},
+            json={"log_id": payload["idle_log_id"]},
+        )
+        self.assertEqual(finish_resp.status, 200)
+        finish_data = await finish_resp.json()
+        self.assertEqual(finish_data["closed_count"], 1)
+        self.assertEqual(finish_data["closed_minutes"], 12)
+        self.assertIsNone(finish_data["idle_time"]["active_session"])
+        self.assertEqual(finish_data["idle_time"]["periods"]["today"]["minutes"], 12)
+        self.assertEqual(finish_data["idle_time"]["by_app"]["today"][0]["app"], "YouTube")
+
+        # После досрочного завершения доступ сразу снова блокируется
+        yt_after = await self.client.request(
+            "GET", f"/api/intercept_pass?fmt=session&app=YouTube&token={self.app_token}"
+        )
+        self.assertEqual(await yt_after.text(), "BLOCK")
+
+    async def test_idle_stats_aggregates_different_periods(self):
+        from services import idle_stats
+
+        now_srv = datetime(2026, 12, 10, 15, 0, 0)
+        user = User(id=777001, first_name="Micha", timezone="Europe/Kyiv")
+        today = now_srv.date()
+
+        logs = [
+            IdleTimeLog(
+                user_id=user.id,
+                entry_date=today,
+                source_app="YouTube",
+                started_at=now_srv - timedelta(hours=2),
+                ended_at=now_srv - timedelta(hours=1, minutes=45),
+                planned_minutes=15,
+                duration_minutes=15,
+            ),
+            IdleTimeLog(
+                user_id=user.id,
+                entry_date=today - timedelta(days=2),
+                source_app="Instagram",
+                started_at=now_srv - timedelta(days=2),
+                ended_at=now_srv - timedelta(days=2) + timedelta(minutes=30),
+                planned_minutes=30,
+                duration_minutes=30,
+            ),
+            IdleTimeLog(
+                user_id=user.id,
+                entry_date=today - timedelta(days=9),
+                source_app="TikTok",
+                started_at=now_srv - timedelta(days=9),
+                ended_at=now_srv - timedelta(days=9) + timedelta(minutes=60),
+                planned_minutes=60,
+                duration_minutes=60,
+            ),
+            IdleTimeLog(
+                user_id=user.id,
+                entry_date=today - timedelta(days=45),
+                source_app="YouTube",
+                started_at=now_srv - timedelta(days=45),
+                ended_at=now_srv - timedelta(days=45) + timedelta(minutes=45),
+                planned_minutes=60,
+                duration_minutes=45,
+            ),
+        ]
+
+        summary = idle_stats.build_idle_stats(user, logs, now_srv=now_srv)
+        self.assertEqual(summary["periods"]["today"]["minutes"], 15)
+        self.assertEqual(summary["periods"]["week"]["minutes"], 45)
+        self.assertEqual(summary["periods"]["prev_week"]["minutes"], 60)
+        self.assertEqual(summary["periods"]["month"]["minutes"], 105)
+        self.assertEqual(summary["periods"]["all_time"]["minutes"], 150)
+        self.assertEqual(summary["periods"]["all_time"]["formatted"], "2 ч 30 мин")
+        self.assertEqual(summary["by_app"]["all_time"][0]["app"], "YouTube")
+        self.assertEqual(summary["by_app"]["all_time"][0]["minutes"], 60)
+        self.assertEqual(len(summary["daily_7d"]), 7)
+        self.assertEqual(len(summary["weekly_4w"]), 4)
+        self.assertGreaterEqual(len(summary["monthly_6m"]), 2)
 
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):

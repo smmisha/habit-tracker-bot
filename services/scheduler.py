@@ -5,11 +5,11 @@ import logging
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select, and_
 from database.db_helper import db_helper
-from database.models import User, CheckInLog
+from database.models import User, CheckInLog, IdleTimeLog
 from keyboards.inline import get_checkin_keyboard
 from services.userbot_client import userbot
 from services.ai_service import ai_service
-from services import recovery_tasks
+from services import recovery_tasks, idle_stats
 from config.config import settings
 
 logger = logging.getLogger(__name__)
@@ -332,6 +332,19 @@ async def send_weekly_reports():
                 # Генерируем ИИ-анализ дневника
                 ai_journal_analysis = await ai_service.generate_weekly_journal_analysis(journal_entries)
 
+                idle_result = await session.execute(
+                    select(IdleTimeLog).where(
+                        and_(
+                            IdleTimeLog.user_id == user.id,
+                            IdleTimeLog.entry_date >= one_week_ago.date(),
+                        )
+                    )
+                )
+                idle_rows = idle_result.scalars().all()
+                now_srv = recovery_tasks.server_now()
+                idle_7d_minutes = sum(idle_stats.effective_minutes(row, now_srv) for row in idle_rows)
+                idle_7d_count = len(idle_rows)
+
                 # 1. Отправляем отчет самому пользователю
                 user_report = (
                     "📊 <b>ТВОЙ ЕЖЕНЕДЕЛЬНЫЙ ОТЧЕТ</b>\n"
@@ -342,10 +355,18 @@ async def send_weekly_reports():
                     "──────────────────────────\n"
                     "<i>Держитесь чистоты и оставайтесь сильными! 💪</i>"
                 )
+                extra_lines = []
                 task_line = await recovery_tasks.weekly_summary_line(session, user.id, one_week_ago)
                 if task_line:
+                    extra_lines.append(task_line)
+                if idle_7d_count > 0:
+                    extra_lines.append(
+                        f"⏳ Пустое время за 7 дн.: <b>{idle_stats.format_minutes(idle_7d_minutes)}</b> ({idle_7d_count} раз)"
+                    )
+                if extra_lines:
                     user_report = user_report.replace(
-                        "──────────────────────────\n<i>", f"{task_line}\n──────────────────────────\n<i>"
+                        "──────────────────────────\n<i>",
+                        "\n".join(extra_lines) + "\n──────────────────────────\n<i>",
                     )
                 if missed_count:
                     user_report += "\n<i>Отметить пропущенные дни можно через /start.</i>"
