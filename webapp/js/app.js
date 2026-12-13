@@ -597,6 +597,17 @@ function renderIdleStats(idleData) {
         }
     }
 
+    const weekQuoteEl = document.getElementById('idle-week-quote');
+    if (weekQuoteEl) {
+        if (selectedIdlePeriod === 'week' && stats.weekly_opportunity_quote) {
+            weekQuoteEl.textContent = `💭 ${stats.weekly_opportunity_quote}`;
+            weekQuoteEl.classList.remove('hidden');
+        } else {
+            weekQuoteEl.textContent = '';
+            weekQuoteEl.classList.add('hidden');
+        }
+    }
+
     const hasAnyAllTime = (stats.periods.all_time?.sessions || 0) > 0;
     const emptyMsg = document.getElementById('idle-empty-msg');
     const detailsWrap = document.getElementById('idle-details-wrap');
@@ -2074,7 +2085,7 @@ async function sendInterceptChoice(choice, extra = {}) {
         if (choice === 'purpose' || choice === 'work' || choice === 'idle') {
             const label = choice === 'work'
                 ? 'на 1 час'
-                : (choice === 'idle' ? `на ${extra.duration_minutes || 15} мин` : 'на 5 минут');
+                : (choice === 'idle' ? `на ${extra.duration_minutes || 12} мин` : 'на 5 минут');
             return {
                 ok: false,
                 error: `Сначала вставь токен из команды /app на главном экране PurePath (или в Настройках) — без него пропуск ${label} не сохранится на сервере.`
@@ -2153,7 +2164,7 @@ function showGrantedPassView(data, fallbackReason = '') {
         if (isWork) {
             titleEl.textContent = '💼 Пропуск по работе на 1 час открыт';
         } else if (isIdle) {
-            titleEl.textContent = `⏳ Пропуск на ${data?.duration_minutes || 15} мин открыт`;
+            titleEl.textContent = `⏳ Пропуск на ${data?.duration_minutes || 12} мин открыт`;
         } else {
             titleEl.textContent = '✅ Пропуск на 5 минут открыт';
         }
@@ -2232,7 +2243,7 @@ function showGrantedPassView(data, fallbackReason = '') {
     document.getElementById('intercept-purpose-granted')?.classList.remove('hidden');
 }
 
-const IDLE_PAUSE_SECONDS = 25;
+const IDLE_PAUSE_SECONDS = 35;
 let idleWaitTimerId = null;
 let pendingIdleMinutes = null;
 
@@ -2247,7 +2258,7 @@ function resetIdleWaitState({ keepError = false } = {}) {
     const confirmBtn = document.getElementById('btn-intercept-idle-confirm');
     if (confirmBtn) {
         confirmBtn.disabled = true;
-        confirmBtn.textContent = `Подожди ${IDLE_PAUSE_SECONDS} сек…`;
+        confirmBtn.textContent = 'Подожди…';
     }
     if (!keepError) {
         const errEl = document.getElementById('intercept-idle-error');
@@ -2287,7 +2298,7 @@ document.querySelectorAll('.intercept-idle-duration-btn').forEach((btn) => {
             clearInterval(idleWaitTimerId);
             idleWaitTimerId = null;
         }
-        pendingIdleMinutes = Number(btn.dataset.idleMinutes || 15);
+        pendingIdleMinutes = Number(btn.dataset.idleMinutes || 12);
         hapticImpact('light');
 
         document.getElementById('intercept-idle-durations')?.classList.add('hidden');
@@ -2318,9 +2329,20 @@ document.querySelectorAll('.intercept-idle-duration-btn').forEach((btn) => {
             }
         }
 
+        const waitQuoteEl = document.getElementById('intercept-idle-wait-quote');
+        if (waitQuoteEl) {
+            if (cachedIdleStats?.weekly_opportunity_quote) {
+                waitQuoteEl.textContent = `💭 ${cachedIdleStats.weekly_opportunity_quote}`;
+                waitQuoteEl.classList.remove('hidden');
+            } else {
+                waitQuoteEl.textContent = '';
+                waitQuoteEl.classList.add('hidden');
+            }
+        }
+
         const waitTitle = document.getElementById('intercept-idle-wait-title');
         if (waitTitle) {
-            waitTitle.textContent = `Остановись на ${IDLE_PAUSE_SECONDS} секунд`;
+            waitTitle.textContent = 'Остановись и подумай';
         }
 
         let remaining = IDLE_PAUSE_SECONDS;

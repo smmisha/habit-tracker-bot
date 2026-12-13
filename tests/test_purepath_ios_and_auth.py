@@ -214,14 +214,18 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn('id="btn-intercept-work"', html)
         self.assertIn('id="btn-intercept-idle"', html)
         self.assertIn('id="intercept-idle-panel"', html)
-        self.assertIn('data-idle-minutes="10"', html)
-        self.assertIn('data-idle-minutes="15"', html)
+        self.assertIn('data-idle-minutes="8"', html)
+        self.assertIn('data-idle-minutes="12"', html)
+        self.assertNotIn('data-idle-minutes="10"', html)
+        self.assertNotIn('data-idle-minutes="15"', html)
         self.assertNotIn('data-idle-minutes="30"', html)
         self.assertNotIn('data-idle-minutes="60"', html)
         self.assertIn('id="intercept-idle-wait"', html)
+        self.assertIn('id="intercept-idle-wait-quote"', html)
         self.assertIn('id="btn-intercept-idle-confirm"', html)
         self.assertIn('id="btn-intercept-idle-finish"', html)
         self.assertIn('id="idle-time-section"', html)
+        self.assertIn('id="idle-week-quote"', html)
         self.assertIn('id="intercept-granted-title"', html)
         self.assertIn('id="intercept-purpose-panel"', html)
         self.assertIn('id="intercept-purpose-input"', html)
@@ -591,7 +595,7 @@ class TestPurePathApi(AioHTTPTestCase):
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 15},
+                json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 12},
             )
             self.assertEqual(blocked_resp.status, 403)
             self.assertTrue((await blocked_resp.json()).get("verse_required"))
@@ -604,8 +608,8 @@ class TestPurePathApi(AioHTTPTestCase):
             )
             self.assertEqual(verse_resp.status, 200)
 
-            # 30, 60 и прочие нестандартные интервалы больше не принимаются
-            for bad_minutes in (30, 60, 99, "bad"):
+            # Прежние и произвольные интервалы отклоняются
+            for bad_minutes in (10, 15, 30, 60, 99, "bad"):
                 bad_dur = await self.client.request(
                     "POST",
                     "/api/intercept_choice",
@@ -614,20 +618,22 @@ class TestPurePathApi(AioHTTPTestCase):
                 )
                 self.assertEqual(bad_dur.status, 400, f"Expected 400 for duration={bad_minutes!r}")
 
-            # Допустимый выбор на 15 мин без ввода текстовой причины
+            # Допустимый выбор на 12 мин без ввода текстовой причины
             idle_resp = await self.client.request(
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 15},
+                json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 12},
             )
             self.assertEqual(idle_resp.status, 200)
             payload = await idle_resp.json()
             self.assertTrue(payload["success"])
             self.assertEqual(payload["choice"], "idle")
-            self.assertEqual(payload["duration_minutes"], 15)
-            self.assertEqual(payload["allow_seconds"], 900)
+            self.assertEqual(payload["duration_minutes"], 12)
+            self.assertEqual(payload["allow_seconds"], 720)
             self.assertIsNotNone(payload["idle_log_id"])
+            self.assertIsInstance(payload["idle_time"]["weekly_opportunity_quote"], str)
+            self.assertIn("за 7 дней", payload["idle_time"]["weekly_opportunity_quote"])
 
             # В JournalEntry текстовая заметка не дублируется
             async with self.session_factory() as session:
@@ -640,13 +646,13 @@ class TestPurePathApi(AioHTTPTestCase):
                 ).scalars().all()
                 self.assertEqual(len(idle_rows), 1)
                 self.assertEqual(idle_rows[0].source_app, "YouTube")
-                self.assertEqual(idle_rows[0].planned_minutes, 15)
+                self.assertEqual(idle_rows[0].planned_minutes, 12)
 
-            # Пропуск активен только для YouTube и на 15 мин
+            # Пропуск активен только для YouTube и на 12 мин
             yt_sess = await self.client.request(
                 "GET", f"/api/intercept_pass?fmt=session&app=YouTube&token={self.app_token}"
             )
-            self.assertEqual(await yt_sess.text(), "ALLOW_15")
+            self.assertEqual(await yt_sess.text(), "ALLOW_12")
             tt_sess = await self.client.request(
                 "GET", f"/api/intercept_pass?fmt=session&app=TikTok&token={self.app_token}"
             )
@@ -659,8 +665,8 @@ class TestPurePathApi(AioHTTPTestCase):
             self.assertEqual(stats_data["idle_time"]["active_session"]["source_app"], "YouTube")
             self.assertEqual(stats_data["idle_time"]["periods"]["today"]["sessions"], 1)
 
-            # Спустя 12 минут досрочно завершаем сессию
-            current_now = datetime(2026, 12, 13, 14, 12, 0)
+            # Спустя 9 минут досрочно завершаем сессию
+            current_now = datetime(2026, 12, 13, 14, 9, 0)
             finish_resp = await self.client.request(
                 "POST",
                 "/api/idle_time/finish",
@@ -670,9 +676,9 @@ class TestPurePathApi(AioHTTPTestCase):
             self.assertEqual(finish_resp.status, 200)
             finish_data = await finish_resp.json()
             self.assertEqual(finish_data["closed_count"], 1)
-            self.assertEqual(finish_data["closed_minutes"], 12)
+            self.assertEqual(finish_data["closed_minutes"], 9)
             self.assertIsNone(finish_data["idle_time"]["active_session"])
-            self.assertEqual(finish_data["idle_time"]["periods"]["today"]["minutes"], 12)
+            self.assertEqual(finish_data["idle_time"]["periods"]["today"]["minutes"], 9)
             self.assertEqual(finish_data["idle_time"]["by_app"]["today"][0]["app"], "YouTube")
 
             # После досрочного завершения доступ сразу снова блокируется, а повторная попытка упирается в паузу
@@ -685,7 +691,7 @@ class TestPurePathApi(AioHTTPTestCase):
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 10},
+                json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 8},
             )
             self.assertEqual(cooldown_resp.status, 429)
             cd_data = await cooldown_resp.json()
@@ -701,92 +707,92 @@ class TestPurePathApi(AioHTTPTestCase):
 
         user = User(id=777002, first_name="Guard", timezone="Europe/Kyiv")
 
-        # 1. Ночной замок 23:00–07:00
-        for night_dt in (datetime(2026, 12, 13, 23, 5, 0), datetime(2026, 12, 13, 2, 30, 0)):
-            allowed, status_code, reason, _ = idle_stats.check_idle_allowance(user, [], 15, now_srv=night_dt)
+        # 1. Ночной замок 22:00–08:00
+        for night_dt in (datetime(2026, 12, 13, 22, 5, 0), datetime(2026, 12, 13, 7, 55, 0)):
+            allowed, status_code, reason, _ = idle_stats.check_idle_allowance(user, [], 12, now_srv=night_dt)
             self.assertFalse(allowed)
             self.assertEqual((status_code, reason), (403, "night"))
 
         allowed_morn, status_morn, reason_morn, _ = idle_stats.check_idle_allowance(
-            user, [], 15, now_srv=datetime(2026, 12, 13, 7, 5, 0)
+            user, [], 12, now_srv=datetime(2026, 12, 13, 8, 5, 0)
         )
         self.assertTrue(allowed_morn)
         self.assertEqual((status_morn, reason_morn), (200, None))
 
-        # 2. Проверка через API: ночной замок, пауза, дневной лимит 25 мин / 2 сессии и сброс в 05:00
-        current_now = datetime(2026, 12, 13, 23, 15, 0)
+        # 2. Проверка через API: ночной замок, пауза, дневной лимит 20 мин / 2 сессии и сброс в 05:00
+        current_now = datetime(2026, 12, 13, 22, 15, 0)
         with patch.object(recovery_tasks, "server_now", side_effect=lambda: current_now):
             await self.client.request("POST", "/api/daily_verse/read", headers={"X-App-Token": self.app_token}, json={})
             night_api = await self.client.request(
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 15},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 12},
             )
             self.assertEqual(night_api.status, 403)
             self.assertEqual((await night_api.json()).get("block_reason"), "night")
 
-            # Днём: 10:00 первый заход на 15 мин
+            # Днём: 10:00 первый заход на 12 мин (заканчивается в 10:12)
             current_now = datetime(2026, 12, 14, 10, 0, 0)
             await self.client.request("POST", "/api/daily_verse/read", headers={"X-App-Token": self.app_token}, json={})
             first_ok = await self.client.request(
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 15},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 12},
             )
             self.assertEqual(first_ok.status, 200)
 
-            # Спустя 45 мин после окончания 15-мин сессии (в 11:00) ещё действует пауза 90 мин
-            current_now = datetime(2026, 12, 14, 11, 0, 0)
+            # Спустя 78 мин после окончания 12-мин сессии (в 11:30) ещё действует пауза 120 мин
+            current_now = datetime(2026, 12, 14, 11, 30, 0)
             too_soon = await self.client.request(
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 10},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 8},
             )
             self.assertEqual(too_soon.status, 429)
             self.assertEqual((await too_soon.json()).get("block_reason"), "cooldown")
 
-            # Спустя 95 мин после окончания (в 11:50) ещё 15 мин не влезают в лимит 25 мин -> daily_limit
-            current_now = datetime(2026, 12, 14, 11, 50, 0)
+            # Спустя 123 мин после окончания (в 12:15) ещё 12 мин не влезают в лимит 20 мин -> daily_limit
+            current_now = datetime(2026, 12, 14, 12, 15, 0)
             over_cap = await self.client.request(
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 15},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 12},
             )
             self.assertEqual(over_cap.status, 429)
             self.assertEqual((await over_cap.json()).get("block_reason"), "daily_limit")
 
-            # Заход на 10 мин (15 + 10 = 25) проходит
+            # Заход на 8 мин (12 + 8 = 20) проходит
             second_ok = await self.client.request(
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 10},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 8},
             )
             self.assertEqual(second_ok.status, 200)
 
-            # После 95 мин паузы (13:35) 3-я попытка в те же сутки отклоняется по дневной квоте
-            current_now = datetime(2026, 12, 14, 13, 35, 0)
+            # После паузы (14:30) 3-я попытка в те же сутки отклоняется по дневной квоте
+            current_now = datetime(2026, 12, 14, 14, 30, 0)
             third_blocked = await self.client.request(
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 10},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 8},
             )
             self.assertEqual(third_blocked.status, 429)
             self.assertEqual((await third_blocked.json()).get("block_reason"), "daily_limit")
 
-            # На следующий день в 07:10 (после сброса в 05:00 и окончания ночного замка) снова открывается
-            current_now = datetime(2026, 12, 15, 7, 10, 0)
+            # На следующий день в 08:10 (после сброса в 05:00 и окончания ночного замка) снова открывается
+            current_now = datetime(2026, 12, 15, 8, 10, 0)
             await self.client.request("POST", "/api/daily_verse/read", headers={"X-App-Token": self.app_token}, json={})
             next_day_ok = await self.client.request(
                 "POST",
                 "/api/intercept_choice",
                 headers={"X-App-Token": self.app_token},
-                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 10},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 8},
             )
             self.assertEqual(next_day_ok.status, 200)
 
@@ -848,6 +854,25 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertEqual(len(summary["daily_7d"]), 7)
         self.assertEqual(len(summary["weekly_4w"]), 4)
         self.assertGreaterEqual(len(summary["monthly_6m"]), 2)
+        self.assertIsNotNone(summary["weekly_opportunity_quote"])
+        self.assertIn("45 мин", summary["weekly_opportunity_quote"])
+        self.assertIn("за 7 дней", summary["weekly_opportunity_quote"])
+
+        # Если за 7 дней пустого времени не было (только более старые записи), 7-дневная цитата отсутствует
+        old_only_summary = idle_stats.build_idle_stats(user, logs[2:], now_srv=now_srv)
+        self.assertIsNone(old_only_summary["weekly_opportunity_quote"])
+
+    def test_weekly_opportunity_quote_tiers(self):
+        from services import idle_stats
+
+        self.assertIsNone(idle_stats.build_weekly_opportunity_quote(0))
+        self.assertIsNone(idle_stats.build_weekly_opportunity_quote(-5))
+
+        for mins in (15, 30, 60, 120, 240, 400):
+            quote = idle_stats.build_weekly_opportunity_quote(mins)
+            self.assertIsNotNone(quote)
+            self.assertIn("за 7 дней", quote)
+            self.assertIn(idle_stats.format_minutes(mins), quote)
 
 
 class TestAppCommand(unittest.IsolatedAsyncioTestCase):

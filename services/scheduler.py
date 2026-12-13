@@ -363,6 +363,9 @@ async def send_weekly_reports():
                     extra_lines.append(
                         f"⏳ Пустое время за 7 дн.: <b>{idle_stats.format_minutes(idle_7d_minutes)}</b> ({idle_7d_count} раз)"
                     )
+                    weekly_quote = idle_stats.build_weekly_opportunity_quote(idle_7d_minutes)
+                    if weekly_quote:
+                        extra_lines.append(f"💭 <i>{html.escape(weekly_quote)}</i>")
                 if extra_lines:
                     user_report = user_report.replace(
                         "──────────────────────────\n<i>",

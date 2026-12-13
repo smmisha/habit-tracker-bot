@@ -10,13 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import IdleTimeLog, User
 from services import recovery_tasks
 
-IDLE_DURATION_CHOICES = (10, 15)
-DEFAULT_IDLE_MINUTES = 15
-IDLE_DAILY_LIMIT_MINUTES = 25
+IDLE_DURATION_CHOICES = (8, 12)
+DEFAULT_IDLE_MINUTES = 12
+IDLE_DAILY_LIMIT_MINUTES = 20
 IDLE_DAILY_MAX_SESSIONS = 2
-IDLE_COOLDOWN_MINUTES = 90
-IDLE_NIGHT_START_HOUR = 23
-IDLE_NIGHT_END_HOUR = 7
+IDLE_COOLDOWN_MINUTES = 120
+IDLE_NIGHT_START_HOUR = 22
+IDLE_NIGHT_END_HOUR = 8
 IDLE_DAY_RESET_HOUR = 5
 
 _MONTH_NAMES_RU = (
@@ -38,17 +38,17 @@ _WEEKDAY_SHORT_RU = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 
 
 def validate_idle_duration(raw_minutes) -> tuple[int, Optional[str]]:
-    """Проверяет выбранный лимит пустого времяпрепровождения (10 или 15 мин)."""
+    """Проверяет выбранный лимит пустого времяпрепровождения (8 или 12 мин)."""
     if raw_minutes is None or raw_minutes == "":
         return DEFAULT_IDLE_MINUTES, None
     if isinstance(raw_minutes, bool):
-        return 0, "Допустимые интервалы: 10 или 15 мин."
+        return 0, "Допустимые интервалы: 8 или 12 мин."
     try:
         minutes = int(raw_minutes)
     except (TypeError, ValueError):
-        return 0, "Выбери длительность из предложенных вариантов: 10 или 15 мин."
+        return 0, "Выбери длительность из предложенных вариантов: 8 или 12 мин."
     if minutes not in IDLE_DURATION_CHOICES:
-        return 0, "Допустимые интервалы: 10 или 15 мин."
+        return 0, "Допустимые интервалы: 8 или 12 мин."
     return minutes, None
 
 
@@ -73,7 +73,7 @@ def check_idle_allowance(
             False,
             403,
             "night",
-            "Ночью пустое времяпрепровождение закрыто. Лучше отдохнуть и выспаться.",
+            "Сейчас ночное время — этот режим закрыт до утра.",
         )
 
     rows = list(logs)
@@ -88,12 +88,11 @@ def check_idle_allowance(
         finished_at = row.ended_at if row.ended_at is not None else _log_end_deadline(row)
         cooldown_until = finished_at + timedelta(minutes=IDLE_COOLDOWN_MINUTES)
         if now_val < cooldown_until:
-            wait_min = max(1, (int((cooldown_until - now_val).total_seconds()) + 59) // 60)
             return (
                 False,
                 429,
                 "cooldown",
-                f"Слишком рано для нового захода. Сделай паузу ещё примерно {format_minutes(wait_min)}.",
+                "Слишком рано для нового захода. Сделай перерыв.",
             )
 
     logical_today = _logical_idle_date(user, now_val)
@@ -106,7 +105,7 @@ def check_idle_allowance(
             False,
             429,
             "daily_limit",
-            "На сегодня пустое времяпрепровождение закрыто. Доступ обновится завтра после 05:00.",
+            "На сегодня лимит этого режима уже исчерпан. Откроется завтра.",
         )
 
     remaining = IDLE_DAILY_LIMIT_MINUTES - used_minutes
@@ -116,16 +115,88 @@ def check_idle_allowance(
                 False,
                 429,
                 "daily_limit",
-                f"На сегодня доступно не более {format_minutes(remaining)} — выбери меньший интервал.",
+                "Столько времени сегодня уже недоступно — попробуй меньший интервал.",
             )
         return (
             False,
             429,
             "daily_limit",
-            "На сегодня пустое времяпрепровождение закрыто. Доступ обновится завтра после 05:00.",
+            "На сегодня лимит этого режима уже исчерпан. Откроется завтра.",
         )
 
     return True, 200, None, None
+
+
+def _ru_plural(n: int, one: str, few: str, many: str) -> str:
+    val = abs(int(n))
+    mod100 = val % 100
+    mod10 = val % 10
+    if 11 <= mod100 <= 14:
+        return many
+    if mod10 == 1:
+        return one
+    if 2 <= mod10 <= 4:
+        return few
+    return many
+
+
+def build_weekly_opportunity_quote(minutes_7d: int) -> Optional[str]:
+    """Возвращает 7-дневную цитату о том, на что хватило бы потраченного впустую времени."""
+    mins = max(0, int(minutes_7d or 0))
+    if mins <= 0:
+        return None
+    formatted = format_minutes(mins)
+    pages = max(1, round(mins / 2))
+    chapters = max(1, round(mins / 5))
+    workouts = max(2, mins // 40)
+    long_workouts = max(2, mins // 45)
+    focus_blocks = max(2, mins // 25)
+
+    if mins < 20:
+        ch_word = _ru_plural(chapters, "главу", "главы", "глав")
+        return (
+            f"За эти {formatted} за 7 дней ты мог бы спокойно прочитать {chapters} {ch_word} Библии "
+            "или сделать разминку и прогуляться без телефона."
+        )
+    if mins < 45:
+        ch_word = _ru_plural(chapters, "главу", "главы", "глав")
+        return (
+            f"За эти {formatted} за 7 дней ты мог бы прочитать ~{pages} стр. книги, "
+            f"разобрать {chapters} {ch_word} Писания или провести полноценную разминку."
+        )
+    if mins < 90:
+        return (
+            f"За эти {formatted} за 7 дней ты мог бы провести одну полноценную тренировку, "
+            f"прочитать ~{pages} стр. книги или выспаться почти на час дольше."
+        )
+    if mins < 180:
+        w_word = _ru_plural(workouts, "тренировку", "тренировки", "тренировок")
+        f_word = _ru_plural(
+            focus_blocks,
+            "глубокую рабочую сессию",
+            "глубокие рабочие сессии",
+            "глубоких рабочих сессий",
+        )
+        return (
+            f"За эти {formatted} за 7 дней ты мог бы сделать {workouts} {w_word}, "
+            f"прочитать ~{pages} стр. книги или закрыть {focus_blocks} {f_word}."
+        )
+    if mins < 360:
+        w_word = _ru_plural(
+            long_workouts,
+            "полноценную тренировку",
+            "полноценные тренировки",
+            "полноценных тренировок",
+        )
+        return (
+            f"За эти {formatted} за 7 дней ты мог бы осилить небольшую книгу (~{pages} стр.), "
+            f"сделать {long_workouts} {w_word} или освободить целый вечер для важных дел и отдыха."
+        )
+    w_word = _ru_plural(long_workouts, "тренировку", "тренировки", "тренировок")
+    return (
+        f"За эти {formatted} за 7 дней ты мог бы прочитать целую книгу (~{pages} стр.), "
+        f"сделать {long_workouts} {w_word} и ещё сохранить свободный вечер для сна, духовных целей и живого общения."
+    )
 
 
 def format_minutes(total_minutes: int) -> str:
@@ -286,10 +357,11 @@ def build_idle_stats(
             "remaining_seconds": remaining_sec,
         }
 
+    week_summary = _summarize(week_rows, now_val)
     return {
         "periods": {
             "today": _summarize(today_rows, now_val),
-            "week": _summarize(week_rows, now_val),
+            "week": week_summary,
             "prev_week": _summarize(prev_week_rows, now_val),
             "month": _summarize(month_rows, now_val),
             "all_time": _summarize(rows, now_val),
@@ -303,6 +375,7 @@ def build_idle_stats(
         "daily_7d": daily_7d,
         "weekly_4w": weekly_4w,
         "monthly_6m": monthly_6m,
+        "weekly_opportunity_quote": build_weekly_opportunity_quote(week_summary["minutes"]),
         "active_session": active_session,
     }
 
