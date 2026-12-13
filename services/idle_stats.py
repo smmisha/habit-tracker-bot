@@ -10,8 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import IdleTimeLog, User
 from services import recovery_tasks
 
-IDLE_DURATION_CHOICES = (10, 15, 30, 60)
+IDLE_DURATION_CHOICES = (10, 15)
 DEFAULT_IDLE_MINUTES = 15
+IDLE_DAILY_LIMIT_MINUTES = 25
+IDLE_DAILY_MAX_SESSIONS = 2
+IDLE_COOLDOWN_MINUTES = 90
+IDLE_NIGHT_START_HOUR = 23
+IDLE_NIGHT_END_HOUR = 7
+IDLE_DAY_RESET_HOUR = 5
 
 _MONTH_NAMES_RU = (
     "",
@@ -32,18 +38,94 @@ _WEEKDAY_SHORT_RU = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 
 
 def validate_idle_duration(raw_minutes) -> tuple[int, Optional[str]]:
-    """Проверяет выбранный лимит пустого времяпрепровождения (10, 15, 30 или 60 мин)."""
+    """Проверяет выбранный лимит пустого времяпрепровождения (10 или 15 мин)."""
     if raw_minutes is None or raw_minutes == "":
         return DEFAULT_IDLE_MINUTES, None
     if isinstance(raw_minutes, bool):
-        return 0, "Допустимые интервалы: 10, 15, 30 или 60 мин."
+        return 0, "Допустимые интервалы: 10 или 15 мин."
     try:
         minutes = int(raw_minutes)
     except (TypeError, ValueError):
-        return 0, "Выбери длительность из предложенных вариантов: 10, 15, 30 или 60 мин."
+        return 0, "Выбери длительность из предложенных вариантов: 10 или 15 мин."
     if minutes not in IDLE_DURATION_CHOICES:
-        return 0, "Допустимые интервалы: 10, 15, 30 или 60 мин."
+        return 0, "Допустимые интервалы: 10 или 15 мин."
     return minutes, None
+
+
+def _logical_idle_date(user: Optional[User], moment_srv: datetime) -> date:
+    """Логическая дата пустого времяпрепровождения с ночным сбросом в 05:00 по времени пользователя."""
+    local_dt = recovery_tasks.to_user_time(user, moment_srv) if user is not None else moment_srv
+    return (local_dt - timedelta(hours=IDLE_DAY_RESET_HOUR)).date()
+
+
+def check_idle_allowance(
+    user: User,
+    logs: Iterable[IdleTimeLog],
+    requested_minutes: int,
+    now_srv: Optional[datetime] = None,
+) -> tuple[bool, int, Optional[str], Optional[str]]:
+    """Проверяет ночной замок, паузу между сессиями и дневной лимит пустого времяпрепровождения."""
+    now_val = now_srv or recovery_tasks.server_now()
+    local_now = recovery_tasks.to_user_time(user, now_val)
+
+    if local_now.hour >= IDLE_NIGHT_START_HOUR or local_now.hour < IDLE_NIGHT_END_HOUR:
+        return (
+            False,
+            403,
+            "night",
+            "Ночью пустое времяпрепровождение закрыто. Лучше отдохнуть и выспаться.",
+        )
+
+    rows = list(logs)
+    for row in rows:
+        if row.ended_at is None and now_val < _log_end_deadline(row):
+            return (
+                False,
+                429,
+                "cooldown",
+                "Сейчас уже идёт активная сессия. Сначала заверши её и сделай паузу.",
+            )
+        finished_at = row.ended_at if row.ended_at is not None else _log_end_deadline(row)
+        cooldown_until = finished_at + timedelta(minutes=IDLE_COOLDOWN_MINUTES)
+        if now_val < cooldown_until:
+            wait_min = max(1, (int((cooldown_until - now_val).total_seconds()) + 59) // 60)
+            return (
+                False,
+                429,
+                "cooldown",
+                f"Слишком рано для нового захода. Сделай паузу ещё примерно {format_minutes(wait_min)}.",
+            )
+
+    logical_today = _logical_idle_date(user, now_val)
+    today_rows = [r for r in rows if _logical_idle_date(user, r.started_at) == logical_today]
+    used_sessions = len(today_rows)
+    used_minutes = sum(effective_minutes(r, now_val) for r in today_rows)
+
+    if used_sessions >= IDLE_DAILY_MAX_SESSIONS or used_minutes >= IDLE_DAILY_LIMIT_MINUTES:
+        return (
+            False,
+            429,
+            "daily_limit",
+            "На сегодня пустое времяпрепровождение закрыто. Доступ обновится завтра после 05:00.",
+        )
+
+    remaining = IDLE_DAILY_LIMIT_MINUTES - used_minutes
+    if requested_minutes > remaining:
+        if remaining >= min(IDLE_DURATION_CHOICES):
+            return (
+                False,
+                429,
+                "daily_limit",
+                f"На сегодня доступно не более {format_minutes(remaining)} — выбери меньший интервал.",
+            )
+        return (
+            False,
+            429,
+            "daily_limit",
+            "На сегодня пустое времяпрепровождение закрыто. Доступ обновится завтра после 05:00.",
+        )
+
+    return True, 200, None, None
 
 
 def format_minutes(total_minutes: int) -> str:

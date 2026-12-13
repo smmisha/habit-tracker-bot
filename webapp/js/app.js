@@ -2033,10 +2033,12 @@ function openIntercept(sourceApp = '') {
         purposeErr.classList.add('hidden');
     }
     updateWorkPassButtonUI();
+    resetIdleWaitState();
     overlay.classList.remove('hidden');
 }
 
 function closeIntercept() {
+    resetIdleWaitState();
     document.getElementById('intercept-overlay')?.classList.add('hidden');
     if ((window.location.hash || '').startsWith('#intercept')) {
         history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -2106,7 +2108,9 @@ async function sendInterceptChoice(choice, extra = {}) {
             ok: false,
             error: payload?.error || `Ошибка сервера (${resp.status})`,
             verse_required: Boolean(payload?.verse_required),
-            daily_verse: payload?.daily_verse || null
+            daily_verse: payload?.daily_verse || null,
+            idle_blocked: Boolean(payload?.idle_blocked),
+            block_reason: payload?.block_reason || null
         };
     } catch (e) {
         console.error('Intercept choice error:', e);
@@ -2228,6 +2232,32 @@ function showGrantedPassView(data, fallbackReason = '') {
     document.getElementById('intercept-purpose-granted')?.classList.remove('hidden');
 }
 
+const IDLE_PAUSE_SECONDS = 25;
+let idleWaitTimerId = null;
+let pendingIdleMinutes = null;
+
+function resetIdleWaitState({ keepError = false } = {}) {
+    if (idleWaitTimerId !== null) {
+        clearInterval(idleWaitTimerId);
+        idleWaitTimerId = null;
+    }
+    pendingIdleMinutes = null;
+    document.getElementById('intercept-idle-wait')?.classList.add('hidden');
+    document.getElementById('intercept-idle-durations')?.classList.remove('hidden');
+    const confirmBtn = document.getElementById('btn-intercept-idle-confirm');
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = `Подожди ${IDLE_PAUSE_SECONDS} сек…`;
+    }
+    if (!keepError) {
+        const errEl = document.getElementById('intercept-idle-error');
+        if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+        }
+    }
+}
+
 document.getElementById('btn-intercept-idle')?.addEventListener('click', () => {
     if (cachedDailyVerse && !cachedDailyVerse.read) {
         hapticNotification('warning');
@@ -2235,6 +2265,7 @@ document.getElementById('btn-intercept-idle')?.addEventListener('click', () => {
         return;
     }
     hapticImpact('medium');
+    resetIdleWaitState();
     document.getElementById('intercept-main-actions')?.classList.add('hidden');
     document.getElementById('intercept-god-result')?.classList.add('hidden');
     document.getElementById('intercept-satan-warning')?.classList.add('hidden');
@@ -2245,40 +2276,113 @@ document.getElementById('btn-intercept-idle')?.addEventListener('click', () => {
 
 document.getElementById('btn-intercept-idle-cancel')?.addEventListener('click', () => {
     hapticImpact('light');
+    resetIdleWaitState();
     document.getElementById('intercept-idle-panel')?.classList.add('hidden');
     document.getElementById('intercept-god-result')?.classList.remove('hidden');
 });
 
 document.querySelectorAll('.intercept-idle-duration-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-        const minutes = Number(btn.dataset.idleMinutes || 15);
-        const allBtns = Array.from(document.querySelectorAll('.intercept-idle-duration-btn'));
-        hapticImpact('medium');
-        allBtns.forEach((b) => { b.disabled = true; });
-        const data = await sendInterceptChoice('idle', { duration_minutes: minutes });
-        allBtns.forEach((b) => { b.disabled = false; });
+    btn.addEventListener('click', () => {
+        if (idleWaitTimerId !== null) {
+            clearInterval(idleWaitTimerId);
+            idleWaitTimerId = null;
+        }
+        pendingIdleMinutes = Number(btn.dataset.idleMinutes || 15);
+        hapticImpact('light');
 
-        if (!data || !data.ok) {
-            hapticNotification('error');
-            if (data?.verse_required) {
-                renderDailyVerseUI(data.daily_verse);
-                document.getElementById('intercept-idle-panel')?.classList.add('hidden');
-                document.getElementById('intercept-god-result')?.classList.remove('hidden');
-                showToast(data.error, 'info');
+        document.getElementById('intercept-idle-durations')?.classList.add('hidden');
+        const errEl = document.getElementById('intercept-idle-error');
+        if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+        }
+
+        const reasonEl = document.getElementById('intercept-idle-wait-reason');
+        if (reasonEl) {
+            const reasonText = cachedPlans?.reason?.[0]?.text;
+            reasonEl.textContent = reasonText
+                ? `Ради чего: «${reasonText}»`
+                : 'Действительно ли тебе сейчас нужно это время?';
+        }
+
+        const statsEl = document.getElementById('intercept-idle-wait-stats');
+        if (statsEl) {
+            const todayText = cachedIdleStats?.periods?.today?.formatted;
+            const weekText = cachedIdleStats?.periods?.week?.formatted;
+            if (todayText || weekText) {
+                statsEl.textContent = `Уже потрачено: сегодня ${todayText || '0 мин'}, за 7 дней ${weekText || '0 мин'}.`;
+                statsEl.classList.remove('hidden');
+            } else {
+                statsEl.textContent = '';
+                statsEl.classList.add('hidden');
+            }
+        }
+
+        const waitTitle = document.getElementById('intercept-idle-wait-title');
+        if (waitTitle) {
+            waitTitle.textContent = `Остановись на ${IDLE_PAUSE_SECONDS} секунд`;
+        }
+
+        let remaining = IDLE_PAUSE_SECONDS;
+        const confirmBtn = document.getElementById('btn-intercept-idle-confirm');
+        if (confirmBtn) {
+            confirmBtn.disabled = true;
+            confirmBtn.textContent = `Подожди ${remaining} сек…`;
+        }
+        document.getElementById('intercept-idle-wait')?.classList.remove('hidden');
+
+        idleWaitTimerId = setInterval(() => {
+            remaining -= 1;
+            if (!confirmBtn) return;
+            if (remaining <= 0) {
+                clearInterval(idleWaitTimerId);
+                idleWaitTimerId = null;
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = `⏳ Всё равно войти на ${pendingIdleMinutes} мин`;
                 return;
             }
-            showToast(data?.error || 'Не удалось открыть пропуск.', 'error');
+            confirmBtn.textContent = `Подожди ${remaining} сек…`;
+        }, 1000);
+    });
+});
+
+document.getElementById('btn-intercept-idle-confirm')?.addEventListener('click', async () => {
+    if (!pendingIdleMinutes) return;
+    const minutes = pendingIdleMinutes;
+    const confirmBtn = document.getElementById('btn-intercept-idle-confirm');
+    const errEl = document.getElementById('intercept-idle-error');
+    hapticImpact('medium');
+    if (confirmBtn) confirmBtn.disabled = true;
+
+    const data = await sendInterceptChoice('idle', { duration_minutes: minutes });
+
+    if (!data || !data.ok) {
+        hapticNotification('error');
+        if (data?.verse_required) {
+            resetIdleWaitState();
+            renderDailyVerseUI(data.daily_verse);
+            document.getElementById('intercept-idle-panel')?.classList.add('hidden');
+            document.getElementById('intercept-god-result')?.classList.remove('hidden');
+            showToast(data.error, 'info');
             return;
         }
-
-        hapticNotification('success');
-        if (data.idle_time) {
-            renderIdleStats(data.idle_time);
+        if (errEl) {
+            errEl.textContent = data?.error || 'Не удалось открыть пропуск.';
+            errEl.classList.remove('hidden');
         }
-        showGrantedPassView(data, 'Пустое времяпрепровождение');
-        notifyNative({ type: 'interceptChoice', choice: 'idle', sourceApp: currentInterceptApp });
-        loadAllData().catch(() => {});
-    });
+        showToast(data?.error || 'Не удалось открыть пропуск.', 'error');
+        resetIdleWaitState({ keepError: true });
+        return;
+    }
+
+    resetIdleWaitState();
+    hapticNotification('success');
+    if (data.idle_time) {
+        renderIdleStats(data.idle_time);
+    }
+    showGrantedPassView(data, 'Пустое времяпрепровождение');
+    notifyNative({ type: 'interceptChoice', choice: 'idle', sourceApp: currentInterceptApp });
+    loadAllData().catch(() => {});
 });
 
 document.getElementById('btn-intercept-idle-finish')?.addEventListener('click', (e) => {

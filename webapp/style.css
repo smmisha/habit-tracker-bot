@@ -1230,6 +1230,23 @@ textarea:focus, .form-input:focus, .form-select:focus {
     color: #ffbe76;
 }
 
+.intercept-idle-wait {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(255, 159, 67, 0.08);
+    border: 1px solid rgba(255, 159, 67, 0.28);
+}
+
+.intercept-idle-wait-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: #ffeaa7;
+}
+
 .idle-duration-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);

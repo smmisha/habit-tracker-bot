@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261210-1")
+    raise web.HTTPFound("/webapp/index.html?v=20261213-1")
 
 
 CLOUDFLARE_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -1297,13 +1297,27 @@ async def handle_api_intercept_choice(request):
             )
 
         now_srv = recovery_tasks.server_now()
-        if choice in {"purpose", "work", "idle"}:
+        if choice in {"purpose", "work"}:
             # Закрываем прошлую активную «пустую» сессию при новом пропуске, чтобы минуты не накладывались
             closed_prev = await idle_stats.close_active_idle_logs(session, user_id, now_srv=now_srv)
             if choice == "work" and closed_prev:
                 await session.commit()
 
         if choice == "idle":
+            existing_idle_logs = await idle_stats.get_user_idle_logs(session, user_id)
+            allowed, block_status, block_reason, block_msg = idle_stats.check_idle_allowance(
+                user, existing_idle_logs, idle_minutes, now_srv=now_srv
+            )
+            if not allowed:
+                return web.json_response(
+                    {
+                        "error": block_msg,
+                        "idle_blocked": True,
+                        "block_reason": block_reason,
+                    },
+                    status=block_status,
+                )
+
             today_local = recovery_tasks.to_user_time(user, now_srv).date()
             app_label = source_app or "PurePath"
             user.consecutive_missed_checkins = 0

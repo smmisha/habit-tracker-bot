@@ -6,6 +6,7 @@ import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -206,11 +207,19 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn("sendInterceptChoice('idle'", js)
         self.assertIn("renderIdleStats", js)
         self.assertIn("finishActiveIdleSession", js)
+        self.assertIn("IDLE_PAUSE_SECONDS", js)
+        self.assertIn("resetIdleWaitState", js)
 
         self.assertIn('id="btn-intercept-purpose"', html)
         self.assertIn('id="btn-intercept-work"', html)
         self.assertIn('id="btn-intercept-idle"', html)
         self.assertIn('id="intercept-idle-panel"', html)
+        self.assertIn('data-idle-minutes="10"', html)
+        self.assertIn('data-idle-minutes="15"', html)
+        self.assertNotIn('data-idle-minutes="30"', html)
+        self.assertNotIn('data-idle-minutes="60"', html)
+        self.assertIn('id="intercept-idle-wait"', html)
+        self.assertIn('id="btn-intercept-idle-confirm"', html)
         self.assertIn('id="btn-intercept-idle-finish"', html)
         self.assertIn('id="idle-time-section"', html)
         self.assertIn('id="intercept-granted-title"', html)
@@ -570,108 +579,216 @@ class TestPurePathApi(AioHTTPTestCase):
 
     async def test_idle_time_pass_tracking_periods_and_early_finish(self):
         from main import _INTERCEPT_PASSES, _INTERCEPT_PASS_LIMIT_MINUTES
+        from services import recovery_tasks
+
+        _INTERCEPT_PASSES.clear()
+        _INTERCEPT_PASS_LIMIT_MINUTES.clear()
+
+        current_now = datetime(2026, 12, 13, 14, 0, 0)
+        with patch.object(recovery_tasks, "server_now", side_effect=lambda: current_now):
+            # До отметки стиха дня кнопка пустого времяпрепровождения тоже закрыта
+            blocked_resp = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 15},
+            )
+            self.assertEqual(blocked_resp.status, 403)
+            self.assertTrue((await blocked_resp.json()).get("verse_required"))
+
+            verse_resp = await self.client.request(
+                "POST",
+                "/api/daily_verse/read",
+                headers={"X-App-Token": self.app_token},
+                json={},
+            )
+            self.assertEqual(verse_resp.status, 200)
+
+            # 30, 60 и прочие нестандартные интервалы больше не принимаются
+            for bad_minutes in (30, 60, 99, "bad"):
+                bad_dur = await self.client.request(
+                    "POST",
+                    "/api/intercept_choice",
+                    headers={"X-App-Token": self.app_token},
+                    json={"choice": "idle", "source_app": "YouTube", "duration_minutes": bad_minutes},
+                )
+                self.assertEqual(bad_dur.status, 400, f"Expected 400 for duration={bad_minutes!r}")
+
+            # Допустимый выбор на 15 мин без ввода текстовой причины
+            idle_resp = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 15},
+            )
+            self.assertEqual(idle_resp.status, 200)
+            payload = await idle_resp.json()
+            self.assertTrue(payload["success"])
+            self.assertEqual(payload["choice"], "idle")
+            self.assertEqual(payload["duration_minutes"], 15)
+            self.assertEqual(payload["allow_seconds"], 900)
+            self.assertIsNotNone(payload["idle_log_id"])
+
+            # В JournalEntry текстовая заметка не дублируется
+            async with self.session_factory() as session:
+                journal_entries = (
+                    await session.execute(select(JournalEntry).where(JournalEntry.user_id == self.user_id))
+                ).scalars().all()
+                self.assertEqual(len(journal_entries), 0)
+                idle_rows = (
+                    await session.execute(select(IdleTimeLog).where(IdleTimeLog.user_id == self.user_id))
+                ).scalars().all()
+                self.assertEqual(len(idle_rows), 1)
+                self.assertEqual(idle_rows[0].source_app, "YouTube")
+                self.assertEqual(idle_rows[0].planned_minutes, 15)
+
+            # Пропуск активен только для YouTube и на 15 мин
+            yt_sess = await self.client.request(
+                "GET", f"/api/intercept_pass?fmt=session&app=YouTube&token={self.app_token}"
+            )
+            self.assertEqual(await yt_sess.text(), "ALLOW_15")
+            tt_sess = await self.client.request(
+                "GET", f"/api/intercept_pass?fmt=session&app=TikTok&token={self.app_token}"
+            )
+            self.assertEqual(await tt_sess.text(), "BLOCK")
+
+            stats_resp = await self.client.request("GET", "/api/stats", headers={"X-App-Token": self.app_token})
+            self.assertEqual(stats_resp.status, 200)
+            stats_data = await stats_resp.json()
+            self.assertIsNotNone(stats_data["idle_time"]["active_session"])
+            self.assertEqual(stats_data["idle_time"]["active_session"]["source_app"], "YouTube")
+            self.assertEqual(stats_data["idle_time"]["periods"]["today"]["sessions"], 1)
+
+            # Спустя 12 минут досрочно завершаем сессию
+            current_now = datetime(2026, 12, 13, 14, 12, 0)
+            finish_resp = await self.client.request(
+                "POST",
+                "/api/idle_time/finish",
+                headers={"X-App-Token": self.app_token},
+                json={"log_id": payload["idle_log_id"]},
+            )
+            self.assertEqual(finish_resp.status, 200)
+            finish_data = await finish_resp.json()
+            self.assertEqual(finish_data["closed_count"], 1)
+            self.assertEqual(finish_data["closed_minutes"], 12)
+            self.assertIsNone(finish_data["idle_time"]["active_session"])
+            self.assertEqual(finish_data["idle_time"]["periods"]["today"]["minutes"], 12)
+            self.assertEqual(finish_data["idle_time"]["by_app"]["today"][0]["app"], "YouTube")
+
+            # После досрочного завершения доступ сразу снова блокируется, а повторная попытка упирается в паузу
+            yt_after = await self.client.request(
+                "GET", f"/api/intercept_pass?fmt=session&app=YouTube&token={self.app_token}"
+            )
+            self.assertEqual(await yt_after.text(), "BLOCK")
+
+            cooldown_resp = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 10},
+            )
+            self.assertEqual(cooldown_resp.status, 429)
+            cd_data = await cooldown_resp.json()
+            self.assertTrue(cd_data.get("idle_blocked"))
+            self.assertEqual(cd_data.get("block_reason"), "cooldown")
+
+    async def test_idle_time_guardrails_night_cooldown_and_daily_cap(self):
+        from main import _INTERCEPT_PASSES, _INTERCEPT_PASS_LIMIT_MINUTES
         from services import idle_stats, recovery_tasks
 
         _INTERCEPT_PASSES.clear()
         _INTERCEPT_PASS_LIMIT_MINUTES.clear()
 
-        # До отметки стиха дня кнопка пустого времяпрепровождения тоже закрыта
-        blocked_resp = await self.client.request(
-            "POST",
-            "/api/intercept_choice",
-            headers={"X-App-Token": self.app_token},
-            json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 15},
+        user = User(id=777002, first_name="Guard", timezone="Europe/Kyiv")
+
+        # 1. Ночной замок 23:00–07:00
+        for night_dt in (datetime(2026, 12, 13, 23, 5, 0), datetime(2026, 12, 13, 2, 30, 0)):
+            allowed, status_code, reason, _ = idle_stats.check_idle_allowance(user, [], 15, now_srv=night_dt)
+            self.assertFalse(allowed)
+            self.assertEqual((status_code, reason), (403, "night"))
+
+        allowed_morn, status_morn, reason_morn, _ = idle_stats.check_idle_allowance(
+            user, [], 15, now_srv=datetime(2026, 12, 13, 7, 5, 0)
         )
-        self.assertEqual(blocked_resp.status, 403)
-        self.assertTrue((await blocked_resp.json()).get("verse_required"))
+        self.assertTrue(allowed_morn)
+        self.assertEqual((status_morn, reason_morn), (200, None))
 
-        verse_resp = await self.client.request(
-            "POST",
-            "/api/daily_verse/read",
-            headers={"X-App-Token": self.app_token},
-            json={},
-        )
-        self.assertEqual(verse_resp.status, 200)
+        # 2. Проверка через API: ночной замок, пауза, дневной лимит 25 мин / 2 сессии и сброс в 05:00
+        current_now = datetime(2026, 12, 13, 23, 15, 0)
+        with patch.object(recovery_tasks, "server_now", side_effect=lambda: current_now):
+            await self.client.request("POST", "/api/daily_verse/read", headers={"X-App-Token": self.app_token}, json={})
+            night_api = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 15},
+            )
+            self.assertEqual(night_api.status, 403)
+            self.assertEqual((await night_api.json()).get("block_reason"), "night")
 
-        # Недопустимая длительность отклоняется
-        bad_dur = await self.client.request(
-            "POST",
-            "/api/intercept_choice",
-            headers={"X-App-Token": self.app_token},
-            json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 99},
-        )
-        self.assertEqual(bad_dur.status, 400)
+            # Днём: 10:00 первый заход на 15 мин
+            current_now = datetime(2026, 12, 14, 10, 0, 0)
+            await self.client.request("POST", "/api/daily_verse/read", headers={"X-App-Token": self.app_token}, json={})
+            first_ok = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 15},
+            )
+            self.assertEqual(first_ok.status, 200)
 
-        # Допустимый выбор на 30 мин без ввода текстовой причины
-        idle_resp = await self.client.request(
-            "POST",
-            "/api/intercept_choice",
-            headers={"X-App-Token": self.app_token},
-            json={"choice": "idle", "source_app": "YouTube", "duration_minutes": 30},
-        )
-        self.assertEqual(idle_resp.status, 200)
-        payload = await idle_resp.json()
-        self.assertTrue(payload["success"])
-        self.assertEqual(payload["choice"], "idle")
-        self.assertEqual(payload["duration_minutes"], 30)
-        self.assertEqual(payload["allow_seconds"], 1800)
-        self.assertIsNotNone(payload["idle_log_id"])
+            # Спустя 45 мин после окончания 15-мин сессии (в 11:00) ещё действует пауза 90 мин
+            current_now = datetime(2026, 12, 14, 11, 0, 0)
+            too_soon = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 10},
+            )
+            self.assertEqual(too_soon.status, 429)
+            self.assertEqual((await too_soon.json()).get("block_reason"), "cooldown")
 
-        # В JournalEntry текстовая заметка не дублируется
-        async with self.session_factory() as session:
-            journal_entries = (
-                await session.execute(select(JournalEntry).where(JournalEntry.user_id == self.user_id))
-            ).scalars().all()
-            self.assertEqual(len(journal_entries), 0)
-            idle_rows = (
-                await session.execute(select(IdleTimeLog).where(IdleTimeLog.user_id == self.user_id))
-            ).scalars().all()
-            self.assertEqual(len(idle_rows), 1)
-            self.assertEqual(idle_rows[0].source_app, "YouTube")
-            self.assertEqual(idle_rows[0].planned_minutes, 30)
+            # Спустя 95 мин после окончания (в 11:50) ещё 15 мин не влезают в лимит 25 мин -> daily_limit
+            current_now = datetime(2026, 12, 14, 11, 50, 0)
+            over_cap = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 15},
+            )
+            self.assertEqual(over_cap.status, 429)
+            self.assertEqual((await over_cap.json()).get("block_reason"), "daily_limit")
 
-        # Пропуск активен только для YouTube и на 30 мин
-        yt_sess = await self.client.request(
-            "GET", f"/api/intercept_pass?fmt=session&app=YouTube&token={self.app_token}"
-        )
-        self.assertEqual(await yt_sess.text(), "ALLOW_30")
-        tt_sess = await self.client.request(
-            "GET", f"/api/intercept_pass?fmt=session&app=TikTok&token={self.app_token}"
-        )
-        self.assertEqual(await tt_sess.text(), "BLOCK")
+            # Заход на 10 мин (15 + 10 = 25) проходит
+            second_ok = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 10},
+            )
+            self.assertEqual(second_ok.status, 200)
 
-        stats_resp = await self.client.request("GET", "/api/stats", headers={"X-App-Token": self.app_token})
-        self.assertEqual(stats_resp.status, 200)
-        stats_data = await stats_resp.json()
-        self.assertIsNotNone(stats_data["idle_time"]["active_session"])
-        self.assertEqual(stats_data["idle_time"]["active_session"]["source_app"], "YouTube")
-        self.assertEqual(stats_data["idle_time"]["periods"]["today"]["sessions"], 1)
+            # После 95 мин паузы (13:35) 3-я попытка в те же сутки отклоняется по дневной квоте
+            current_now = datetime(2026, 12, 14, 13, 35, 0)
+            third_blocked = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 10},
+            )
+            self.assertEqual(third_blocked.status, 429)
+            self.assertEqual((await third_blocked.json()).get("block_reason"), "daily_limit")
 
-        # Эмулируем досрочное завершение спустя 12 минут
-        async with self.session_factory() as session:
-            row = await session.get(IdleTimeLog, payload["idle_log_id"])
-            row.started_at = recovery_tasks.server_now() - timedelta(minutes=12)
-            await session.commit()
-
-        finish_resp = await self.client.request(
-            "POST",
-            "/api/idle_time/finish",
-            headers={"X-App-Token": self.app_token},
-            json={"log_id": payload["idle_log_id"]},
-        )
-        self.assertEqual(finish_resp.status, 200)
-        finish_data = await finish_resp.json()
-        self.assertEqual(finish_data["closed_count"], 1)
-        self.assertEqual(finish_data["closed_minutes"], 12)
-        self.assertIsNone(finish_data["idle_time"]["active_session"])
-        self.assertEqual(finish_data["idle_time"]["periods"]["today"]["minutes"], 12)
-        self.assertEqual(finish_data["idle_time"]["by_app"]["today"][0]["app"], "YouTube")
-
-        # После досрочного завершения доступ сразу снова блокируется
-        yt_after = await self.client.request(
-            "GET", f"/api/intercept_pass?fmt=session&app=YouTube&token={self.app_token}"
-        )
-        self.assertEqual(await yt_after.text(), "BLOCK")
+            # На следующий день в 07:10 (после сброса в 05:00 и окончания ночного замка) снова открывается
+            current_now = datetime(2026, 12, 15, 7, 10, 0)
+            await self.client.request("POST", "/api/daily_verse/read", headers={"X-App-Token": self.app_token}, json={})
+            next_day_ok = await self.client.request(
+                "POST",
+                "/api/intercept_choice",
+                headers={"X-App-Token": self.app_token},
+                json={"choice": "idle", "source_app": "Instagram", "duration_minutes": 10},
+            )
+            self.assertEqual(next_day_ok.status, 200)
 
     async def test_idle_stats_aggregates_different_periods(self):
         from services import idle_stats

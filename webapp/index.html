@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Стили -->
-    <link rel="stylesheet" href="style.css?v=20261210-1">
+    <link rel="stylesheet" href="style.css?v=20261213-1">
     <!-- Telegram WebApp JS SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Chart.js для графиков -->
@@ -640,11 +640,16 @@
                 <p class="intercept-result-msg">
                     Причину писать не нужно — выбери, на сколько заходишь. Это время запишется в статистику по периодам.
                 </p>
+                <div id="intercept-idle-error" class="intercept-purpose-error hidden"></div>
                 <div class="idle-duration-grid" id="intercept-idle-durations">
                     <button type="button" class="btn intercept-idle-duration-btn" data-idle-minutes="10">10 мин</button>
                     <button type="button" class="btn intercept-idle-duration-btn" data-idle-minutes="15">15 мин</button>
-                    <button type="button" class="btn intercept-idle-duration-btn" data-idle-minutes="30">30 мин</button>
-                    <button type="button" class="btn intercept-idle-duration-btn" data-idle-minutes="60">60 мин</button>
+                </div>
+                <div id="intercept-idle-wait" class="intercept-idle-wait hidden">
+                    <p class="intercept-idle-wait-title" id="intercept-idle-wait-title">Остановись на 25 секунд</p>
+                    <p class="intercept-result-msg" id="intercept-idle-wait-reason"></p>
+                    <p class="intercept-result-msg" id="intercept-idle-wait-stats"></p>
+                    <button type="button" class="btn intercept-btn-idle" id="btn-intercept-idle-confirm" disabled>Подожди 25 сек…</button>
                 </div>
                 <div class="intercept-actions">
                     <button type="button" class="btn btn-secondary" id="btn-intercept-idle-cancel">
@@ -710,6 +715,6 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Логика работы приложения -->
-    <script src="js/app.js?v=20261210-1"></script>
+    <script src="js/app.js?v=20261213-1"></script>
 </body>
 </html>
