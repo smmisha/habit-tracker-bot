@@ -52,6 +52,118 @@ function hapticNotification(type = 'success') {
     }
 }
 
+const TOKEN_FORMAT_RE = /^pp1\.\d+\.\d+\.[0-9a-f]{32}$/i;
+const OFFLINE_SNAPSHOT_KEY = 'purepath_offline_snapshot';
+
+function consumeUrlToken() {
+    let foundToken = '';
+    let newSearch = window.location.search || '';
+    let newHash = window.location.hash || '';
+    let changed = false;
+
+    const searchParams = new URLSearchParams(newSearch);
+    const searchToken = (searchParams.get('token') || '').trim();
+    if (TOKEN_FORMAT_RE.test(searchToken)) {
+        foundToken = searchToken;
+        searchParams.delete('token');
+        const qs = searchParams.toString();
+        newSearch = qs ? `?${qs}` : '';
+        changed = true;
+    }
+
+    if (newHash.startsWith('#token=')) {
+        const hashParams = new URLSearchParams(newHash.slice(1));
+        const hashToken = (hashParams.get('token') || '').trim();
+        if (TOKEN_FORMAT_RE.test(hashToken)) {
+            if (!foundToken) foundToken = hashToken;
+            hashParams.delete('token');
+            const hs = hashParams.toString();
+            newHash = hs ? `#${hs}` : '';
+            changed = true;
+        }
+    } else if (newHash.startsWith('#intercept')) {
+        const qIdx = newHash.indexOf('?');
+        if (qIdx >= 0) {
+            const hp = new URLSearchParams(newHash.slice(qIdx + 1));
+            const hashToken = (hp.get('token') || '').trim();
+            if (TOKEN_FORMAT_RE.test(hashToken)) {
+                if (!foundToken) foundToken = hashToken;
+                hp.delete('token');
+                const hqs = hp.toString();
+                newHash = hqs ? `#intercept?${hqs}` : '#intercept';
+                changed = true;
+            }
+        }
+        const rawSuffix = newHash;
+        const tokIdx = rawSuffix.indexOf('#token=');
+        if (tokIdx >= 0) {
+            const candidate = rawSuffix.slice(tokIdx + 7).split('&')[0].trim();
+            if (TOKEN_FORMAT_RE.test(candidate)) {
+                if (!foundToken) foundToken = candidate;
+                newHash = rawSuffix.slice(0, tokIdx);
+                changed = true;
+            }
+        }
+    }
+
+    if (foundToken) {
+        setAppToken(foundToken);
+    }
+    if (changed && window.history && typeof window.history.replaceState === 'function') {
+        const cleanUrl = `${window.location.pathname}${newSearch}${newHash}`;
+        window.history.replaceState(null, '', cleanUrl);
+    }
+}
+
+function saveOfflineSnapshot(data) {
+    if (!data || typeof data !== 'object') return;
+    try {
+        const snapshot = {
+            streak_str: data.streak_str || '',
+            total_relapses: data.total_relapses ?? null,
+            plans: data.plans || null,
+            quote: data.quote || '',
+            updated_at: Date.now()
+        };
+        localStorage.setItem(OFFLINE_SNAPSHOT_KEY, JSON.stringify(snapshot));
+    } catch (e) {
+        console.debug('Offline snapshot save skipped:', e);
+    }
+}
+
+function loadOfflineSnapshot() {
+    try {
+        const raw = localStorage.getItem(OFFLINE_SNAPSHOT_KEY);
+        if (!raw) return null;
+        return JSON.parse(raw);
+    } catch (e) {
+        return null;
+    }
+}
+
+function hydrateOfflineSnapshot(snap) {
+    if (!snap || typeof snap !== 'object') return;
+    if (snap.plans) {
+        renderPlans(snap.plans);
+    }
+    const streakEl = document.getElementById('current-streak');
+    if (streakEl && snap.streak_str) {
+        streakEl.textContent = snap.streak_str;
+    }
+    const relapsesEl = document.getElementById('total-relapses');
+    if (relapsesEl && snap.total_relapses !== undefined && snap.total_relapses !== null) {
+        relapsesEl.textContent = String(snap.total_relapses);
+    }
+    const quoteEl = document.getElementById('daily-quote');
+    if (quoteEl && snap.quote) {
+        quoteEl.textContent = snap.quote;
+    }
+}
+
+function setOfflineBannerVisible(visible) {
+    document.getElementById('offline-status-banner')?.classList.toggle('hidden', !visible);
+}
+
 // Управление токеном приложения PurePath (для работы на iPhone вне Telegram)
 const APP_TOKEN_STORAGE_KEY = 'purepath_app_token';
 
@@ -302,6 +414,7 @@ async function loadAllData() {
         const hasAuth = Boolean((tg && tg.initData) || getAppToken());
         const response = hasAuth ? await apiFetch('/api/stats') : null;
         if (!response || response.status === 401) {
+            setOfflineBannerVisible(false);
             if (!tg?.initData) {
                 pairingCard?.classList.remove('hidden');
                 document.getElementById('header-subtitle').textContent = 'Подключите профиль через команду /app в боте';
@@ -319,6 +432,8 @@ async function loadAllData() {
         }
         
         const data = await response.json();
+        setOfflineBannerVisible(false);
+        saveOfflineSnapshot(data);
         
         // 1. Сводка заголовка
         document.getElementById('header-subtitle').textContent = `Ваш стрик чистоты: ${data.streak_str || '0 дней'}`;
@@ -343,8 +458,15 @@ async function loadAllData() {
         
     } catch (error) {
         console.error('Ошибка загрузки данных:', error);
-        showToast('Не удалось загрузить данные с сервера', 'error');
-        document.getElementById('header-subtitle').textContent = 'Ошибка подключения к серверу';
+        const snap = loadOfflineSnapshot();
+        if (snap) {
+            hydrateOfflineSnapshot(snap);
+        }
+        setOfflineBannerVisible(true);
+        document.getElementById('header-subtitle').textContent = snap?.streak_str
+            ? `Офлайн-режим • серия: ${snap.streak_str}`
+            : 'Офлайн-режим • защита и SOS доступны';
+        showToast('Нет связи с сервером — включён офлайн-режим', 'info');
     }
 }
 
@@ -1040,6 +1162,85 @@ async function notifySosOpened() {
     }
 }
 
+const OFFLINE_SOS_STEPS = [
+    {
+        title: '1. Убери источник',
+        description: 'Положи телефон в другую комнату экраном вниз или выйди сам. Пока источник под рукой, тяга держится дольше.',
+        source: 'Офлайн-протокол PurePath'
+    },
+    {
+        title: '2. Пережди волну',
+        description: 'Тяга нарастает, доходит до пика и спадает, как волна. Не спорь с ней: несколько минут медленно дыши и замечай ощущения.',
+        source: 'Офлайн-протокол PurePath'
+    },
+    {
+        title: '3. Досмотри до конца',
+        description: 'Представь не первые минуты, а то, что будет через час: пустота, чувство вины, обнулённый счётчик. Стоит ли оно того?',
+        source: 'Офлайн-протокол PurePath'
+    }
+];
+
+function renderOfflineSosSteps(listContainer) {
+    if (!listContainer) return;
+    listContainer.innerHTML = '';
+    OFFLINE_SOS_STEPS.forEach((step, idx) => {
+        const card = document.createElement('div');
+        card.className = 'guideline-card glass';
+
+        const numEl = document.createElement('span');
+        numEl.className = 'num';
+        numEl.textContent = String(idx + 1);
+
+        const textEl = document.createElement('div');
+        textEl.className = 'text';
+
+        const h3El = document.createElement('h3');
+        h3El.textContent = step.title;
+
+        const pEl = document.createElement('p');
+        pEl.textContent = step.description;
+
+        const sourceEl = document.createElement('small');
+        sourceEl.className = 'guideline-source';
+        sourceEl.textContent = step.source;
+
+        textEl.append(h3El, pEl, sourceEl);
+        card.append(numEl, textEl);
+        listContainer.appendChild(card);
+    });
+
+    const hasPlans = (cachedPlans?.if_then?.length || 0) > 0 || (cachedPlans?.reason?.length || 0) > 0;
+    if (hasPlans) {
+        const card = document.createElement('div');
+        card.className = 'guideline-card glass';
+
+        const numEl = document.createElement('span');
+        numEl.className = 'num';
+        numEl.textContent = '★';
+
+        const textEl = document.createElement('div');
+        textEl.className = 'text';
+
+        const h3El = document.createElement('h3');
+        h3El.textContent = 'Твои сохранённые планы и причины';
+        textEl.appendChild(h3El);
+
+        if (cachedPlans.if_then?.[0]?.text) {
+            const p1 = document.createElement('p');
+            p1.textContent = `План: ${cachedPlans.if_then[0].text}`;
+            textEl.appendChild(p1);
+        }
+        if (cachedPlans.reason?.[0]?.text) {
+            const p2 = document.createElement('p');
+            p2.textContent = `Ради чего: ${cachedPlans.reason[0].text}`;
+            textEl.appendChild(p2);
+        }
+
+        card.append(numEl, textEl);
+        listContainer.appendChild(card);
+    }
+}
+
 // Запуск SOS: три шага, которые помогают пережить тягу
 async function startSosProcess() {
     const btn = document.getElementById('btn-start-sos');
@@ -1101,7 +1302,11 @@ async function startSosProcess() {
         }
     } catch (err) {
         console.error(err);
-        showToast('Ошибка сети при запуске SOS', 'error');
+        renderOfflineSosSteps(listContainer);
+        startScreen.classList.add('hidden');
+        dynamicContent.classList.remove('hidden');
+        updateBackButton();
+        showToast('Офлайн-режим: открыты встроенные 3 шага SOS', 'info');
     } finally {
         btn.disabled = false;
         btn.querySelector('.spinner').classList.add('hidden');
@@ -2723,13 +2928,107 @@ function initShortcutsSetupCard() {
     });
 }
 
+function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if ((tg && tg.initData) || window.__PUREPATH_NATIVE__) return;
+    navigator.serviceWorker.register('/webapp/sw.js', { scope: '/webapp/' }).catch((e) => {
+        console.debug('SW registration skipped:', e);
+    });
+}
+
+function buildOfflineEmergencyNoteText() {
+    const lines = [
+        '🛡️ PUREPATH — ОФЛАЙН-ПАМЯТКА',
+        '',
+        '📜 Главное из соглашения о чистоте:',
+        '• Случайно попавшееся видео или фото, от которого ты сразу отвернулся, — не срыв.',
+        '• Засматривание, намеренный поиск, секстинг, киберсекс и мастурбация — срыв, счётчик обнуляется.',
+        '• Прямо сейчас ты ещё чист. Одна минута иллюзии не стоит чистой совести перед Иеговой.',
+        '',
+        '🆘 Если накрыло прямо сейчас (3 шага):',
+        ...OFFLINE_SOS_STEPS.map((s) => `${s.title} — ${s.description}`),
+    ];
+
+    if (cachedPlans?.if_then?.length) {
+        lines.push('', '🗺 Мои планы «если…, то…»:');
+        cachedPlans.if_then.forEach((p) => lines.push(`• ${p.text}`));
+    }
+    if (cachedPlans?.reason?.length) {
+        lines.push('', '❤️ Ради чего мне важна чистота:');
+        cachedPlans.reason.forEach((r) => lines.push(`• ${r.text}`));
+    }
+    return lines.join('\n');
+}
+
+async function copyOfflineEmergencyNote() {
+    const text = buildOfflineEmergencyNoteText();
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+        }
+        hapticNotification('success');
+        showToast('Офлайн-памятка скопирована — вставь её в Заметки Apple', 'success');
+    } catch (e) {
+        console.error('Copy offline note error:', e);
+        hapticNotification('error');
+        showToast('Не удалось скопировать текст — попробуй ещё раз', 'error');
+    }
+}
+
+function initWebBackupCard() {
+    const collapsedEl = document.getElementById('web-backup-collapsed');
+    const panelEl = document.getElementById('web-backup-panel');
+    const openBtn = document.getElementById('btn-web-backup-open');
+    const closeBtn = document.getElementById('btn-web-backup-close');
+    const copyBtn = document.getElementById('btn-copy-offline-note');
+
+    openBtn?.addEventListener('click', () => {
+        hapticImpact('light');
+        collapsedEl?.classList.add('hidden');
+        panelEl?.classList.remove('hidden');
+    });
+
+    closeBtn?.addEventListener('click', () => {
+        hapticImpact('light');
+        panelEl?.classList.add('hidden');
+        collapsedEl?.classList.remove('hidden');
+    });
+
+    copyBtn?.addEventListener('click', () => {
+        copyOfflineEmergencyNote();
+    });
+}
+
+document.getElementById('btn-offline-retry')?.addEventListener('click', () => {
+    hapticImpact('light');
+    loadAllData();
+});
+
+window.addEventListener('online', () => {
+    loadAllData();
+});
+
 // Запуск при загрузке страницы
 document.addEventListener('DOMContentLoaded', () => {
+    consumeUrlToken();
+    hydrateOfflineSnapshot(loadOfflineSnapshot());
     checkDefaultTab();
     loadAllData();
     initHomeScreenShortcut();
     initShortcutsSetupCard();
     initDnsFilterCard();
+    initWebBackupCard();
+    registerServiceWorker();
     updateBackButton();
     const ctx = parseInterceptContext();
     if (ctx.active) {

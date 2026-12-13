@@ -209,6 +209,11 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn("finishActiveIdleSession", js)
         self.assertIn("IDLE_PAUSE_SECONDS", js)
         self.assertIn("resetIdleWaitState", js)
+        self.assertIn("consumeUrlToken", js)
+        self.assertIn("registerServiceWorker", js)
+        self.assertIn("saveOfflineSnapshot", js)
+        self.assertIn("renderOfflineSosSteps", js)
+        self.assertIn("copyOfflineEmergencyNote", js)
 
         self.assertIn('id="btn-intercept-purpose"', html)
         self.assertIn('id="btn-intercept-work"', html)
@@ -240,6 +245,13 @@ class TestPurePathApi(AioHTTPTestCase):
         self.assertIn('id="daily-verse-dashboard-card"', html)
         self.assertIn('/shortcut/purepath.shortcut', html)
         self.assertIn('/shortcut/purepath-timer.shortcut', html)
+        self.assertIn('/shortcut/purepath-web.shortcut', html)
+        self.assertIn('/shortcut/purepath-web-timer.shortcut', html)
+        self.assertIn('/webapp/manifest.webmanifest', html)
+        self.assertIn('apple-mobile-web-app-capable', html)
+        self.assertIn('id="offline-status-banner"', html)
+        self.assertIn('id="web-backup-container"', html)
+        self.assertIn('id="btn-copy-offline-note"', html)
 
         main_block = html.split('id="intercept-main-actions"', 1)[1].split("</div>", 1)[0]
         self.assertIn("Я поклоняюсь Иегове", main_block)
@@ -253,6 +265,8 @@ class TestPurePathApi(AioHTTPTestCase):
         for endpoint, fname in [
             ("/shortcut/purepath.shortcut", "PurePath.shortcut"),
             ("/shortcut/purepath-timer.shortcut", "PurePathTimer.shortcut"),
+            ("/shortcut/purepath-web.shortcut", "PurePathWeb.shortcut"),
+            ("/shortcut/purepath-web-timer.shortcut", "PurePathWebTimer.shortcut"),
         ]:
             resp = await self.client.request("GET", endpoint)
             self.assertEqual(resp.status, 200)
@@ -261,6 +275,30 @@ class TestPurePathApi(AioHTTPTestCase):
             raw = await resp.read()
             self.assertTrue(raw.startswith(b"AEA1"))
             self.assertGreater(len(raw), 5000)
+
+    async def test_pwa_manifest_icons_and_service_worker_served(self):
+        resp_manifest = await self.client.request("GET", "/webapp/manifest.webmanifest")
+        self.assertEqual(resp_manifest.status, 200)
+        self.assertIn("application/manifest+json", resp_manifest.headers.get("Content-Type", ""))
+        manifest = json.loads(await resp_manifest.text())
+        self.assertEqual(manifest["name"], "PurePath")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertTrue(len(manifest["icons"]) >= 2)
+        for icon in manifest["icons"]:
+            icon_resp = await self.client.request("GET", icon["src"])
+            self.assertEqual(icon_resp.status, 200)
+            self.assertTrue((await icon_resp.read()).startswith(b"\x89PNG"))
+
+        touch_resp = await self.client.request("GET", "/webapp/icons/apple-touch-icon.png")
+        self.assertEqual(touch_resp.status, 200)
+        self.assertTrue((await touch_resp.read()).startswith(b"\x89PNG"))
+
+        sw_resp = await self.client.request("GET", "/webapp/sw.js")
+        self.assertEqual(sw_resp.status, 200)
+        self.assertIn("javascript", sw_resp.headers.get("Content-Type", ""))
+        sw_text = await sw_resp.text()
+        self.assertIn("purepath-offline-", sw_text)
+        self.assertIn("/webapp/index.html", sw_text)
 
     async def test_resolve_app_launch_url_handles_app_store_and_exact_x(self):
         from main import _resolve_app_launch_url, _resolve_app_native_url
@@ -920,6 +958,7 @@ class TestAppCommand(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await state.get_state())
         text = "\n".join(getattr(m, "text", "") or "" for m in self.session.sent)
         self.assertIn("purepath://intercept", text)
+        self.assertIn("/webapp/index.html#token=", text)
         match = re.search(r"pp1\.\d+\.\d+\.[0-9a-f]{32}", text)
         self.assertIsNotNone(match)
         self.assertEqual(validate_app_token(match.group(0), settings.bot_token), user_id)

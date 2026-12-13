@@ -3,13 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Habit Tracker</title>
+    <meta name="theme-color" content="#0b0c10">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="PurePath">
+    <title>PurePath</title>
+    <link rel="manifest" href="/webapp/manifest.webmanifest?v=20261213-3">
+    <link rel="apple-touch-icon" sizes="180x180" href="/webapp/icons/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/webapp/icons/icon-192.png">
     <!-- Подключение шрифтов -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Стили -->
-    <link rel="stylesheet" href="style.css?v=20261213-2">
+    <link rel="stylesheet" href="style.css?v=20261213-3">
     <!-- Telegram WebApp JS SDK -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <!-- Chart.js для графиков -->
@@ -23,10 +31,10 @@
             <p class="subtitle" id="header-subtitle">Загрузка аналитики...</p>
         </header>
 
-        <!-- Подключение iPhone-приложения PurePath (показывается вне Telegram без токена) -->
+        <!-- Подключение iPhone-приложения PurePath и Safari/PWA резерва (показывается вне Telegram без токена) -->
         <section class="dashboard-section glass hidden" id="app-pairing-card">
             <h2 class="section-title">📱 Подключить PurePath</h2>
-            <p class="sos-text">Введи личный токен из команды <code>/app</code> в Telegram-боте, чтобы синхронизировать счётчик, планы и SOS с ботом.</p>
+            <p class="sos-text">Введи личный токен из команды <code>/app</code> в Telegram-боте (или открой резервную ссылку из <code>/app</code> в Safari), чтобы синхронизировать счётчик, планы и SOS с ботом.</p>
             <div class="form-group" style="margin-bottom: 10px;">
                 <input type="text" id="app-token-input" class="form-input" placeholder="pp1...." autocomplete="off" autocapitalize="none" spellcheck="false">
             </div>
@@ -36,6 +44,11 @@
                 <span class="spinner hidden"></span>
             </button>
         </section>
+
+        <div id="offline-status-banner" class="offline-banner hidden">
+            <span>📡 Нет связи с сервером — доступны офлайн-стоп-экран, 3 шага SOS и Соглашение</span>
+            <button type="button" class="offline-retry-btn" id="btn-offline-retry">🔄 Обновить</button>
+        </div>
 
         <!-- ВКЛАДКА 1: ДАШБОРД -->
         <div id="tab-dashboard" class="tab-content active">
@@ -148,6 +161,33 @@
                     <span style="color: #55efc4; font-weight: 500;">🛡️ DNS-фильтр 18+ установлен</span>
                     <button type="button" id="btn-dns-reopen" style="background: none; border: none; color: #74b9ff; font-size: 12px; padding: 2px 4px; cursor: pointer;">
                         Настроить
+                    </button>
+                </div>
+            </div>
+            <div id="web-backup-container" style="margin-bottom: 14px; text-align: center;">
+                <div id="web-backup-collapsed" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; border-radius: 12px; border: 1px solid rgba(96, 239, 255, 0.22); background: rgba(96, 239, 255, 0.05); font-size: 12px; color: var(--text-secondary);">
+                    <span style="color: #74b9ff; font-weight: 500;">🛡️ Резерв без подписи (Safari / PWA)</span>
+                    <button type="button" id="btn-web-backup-open" style="background: none; border: none; color: #74b9ff; font-size: 12px; padding: 2px 4px; cursor: pointer;">
+                        Открыть
+                    </button>
+                </div>
+                <div id="web-backup-panel" class="web-backup-panel hidden">
+                    <p class="sos-text" style="text-align: left; margin-bottom: 10px;">
+                        Если подпись PurePath слетит: открой эту страницу в Safari → «Поделиться» → «На экран Домой» (работает с той же базой). В «Командах» переключи автоматизацию на резервную команду ниже:
+                    </p>
+                    <div class="web-backup-actions">
+                        <a href="/shortcut/purepath-web.shortcut" target="_blank" rel="noopener" class="btn btn-outline" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; padding: 10px 14px; border-color: rgba(253, 203, 110, 0.4); color: #ffeaa7; text-decoration: none; border-radius: 12px; width: 100%; box-sizing: border-box; background: rgba(253, 203, 110, 0.07);">
+                            ⚡ <span>Резервная Команда 1: Web-перехват (Safari)</span>
+                        </a>
+                        <a href="/shortcut/purepath-web-timer.shortcut" target="_blank" rel="noopener" class="btn btn-outline" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; padding: 10px 14px; border-color: rgba(162, 155, 254, 0.4); color: #a29bfe; text-decoration: none; border-radius: 12px; width: 100%; box-sizing: border-box; background: rgba(162, 155, 254, 0.07);">
+                            ⏱️ <span>Резервная Команда 2: Web-таймер (Safari)</span>
+                        </a>
+                        <button type="button" id="btn-copy-offline-note" class="btn btn-secondary" style="font-size: 12.5px; padding: 9px 14px;">
+                            📋 Скопировать офлайн-памятку SOS для Заметок
+                        </button>
+                    </div>
+                    <button type="button" id="btn-web-backup-close" style="margin-top: 8px; background: none; border: none; color: var(--text-secondary); font-size: 12px; padding: 4px 10px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;">
+                        Свернуть
                     </button>
                 </div>
             </div>
@@ -717,6 +757,6 @@
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Логика работы приложения -->
-    <script src="js/app.js?v=20261213-2"></script>
+    <script src="js/app.js?v=20261213-3"></script>
 </body>
 </html>

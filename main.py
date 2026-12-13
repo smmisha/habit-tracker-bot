@@ -270,7 +270,7 @@ async def handle_ping(request):
 
 async def handle_webapp(request):
     """Служба отдачи HTML-страницы дашборда с перенаправлением на статический путь"""
-    raise web.HTTPFound("/webapp/index.html?v=20261213-2")
+    raise web.HTTPFound("/webapp/index.html?v=20261213-3")
 
 
 CLOUDFLARE_FAMILY_MOBILECONFIG = """<?xml version="1.0" encoding="UTF-8"?>
@@ -363,6 +363,37 @@ async def handle_purepath_shortcut(request):
 async def handle_purepath_timer_shortcut(request):
     """Отдаёт подписанный файл команды возврата по окончании таймера Фокусирования (AEA1)"""
     return _serve_shortcut_file("PurePathTimer.shortcut")
+
+
+async def handle_purepath_web_shortcut(request):
+    """Отдаёт подписанную резервную команду перехвата через Safari (без подписи iOS-приложения)"""
+    return _serve_shortcut_file("PurePathWeb.shortcut")
+
+
+async def handle_purepath_web_timer_shortcut(request):
+    """Отдаёт подписанную резервную команду возврата по таймеру через Safari"""
+    return _serve_shortcut_file("PurePathWebTimer.shortcut")
+
+
+def _serve_webapp_file(filename: str, content_type: str) -> web.Response:
+    file_path = os.path.join(os.path.dirname(__file__), "webapp", filename)
+    if not os.path.isfile(file_path):
+        return web.json_response({"error": f"{filename} not found"}, status=404)
+    with open(file_path, "rb") as f:
+        data = f.read()
+    headers = {"Content-Type": content_type}
+    _apply_no_cache_headers(headers)
+    return web.Response(body=data, headers=headers)
+
+
+async def handle_pwa_manifest(request):
+    """Отдаёт PWA-манифест PurePath с корректным MIME-типом"""
+    return _serve_webapp_file("manifest.webmanifest", "application/manifest+json; charset=utf-8")
+
+
+async def handle_service_worker(request):
+    """Отдаёт Service Worker для офлайн-работы резервной PWA-версии"""
+    return _serve_webapp_file("sw.js", "application/javascript; charset=utf-8")
 
 async def handle_api_stats(request):
     """API получения статистики пользователя для WebApp"""
@@ -1602,6 +1633,10 @@ def create_web_app() -> web.Application:
         web.get("/dns/adguard-family.mobileconfig", handle_dns_family_mobileconfig),
         web.get("/shortcut/purepath.shortcut", handle_purepath_shortcut),
         web.get("/shortcut/purepath-timer.shortcut", handle_purepath_timer_shortcut),
+        web.get("/shortcut/purepath-web.shortcut", handle_purepath_web_shortcut),
+        web.get("/shortcut/purepath-web-timer.shortcut", handle_purepath_web_timer_shortcut),
+        web.get("/webapp/manifest.webmanifest", handle_pwa_manifest),
+        web.get("/webapp/sw.js", handle_service_worker),
         web.get("/api/stats", handle_api_stats),
         web.get("/api/spiritual_help", handle_api_spiritual_help),
         web.post("/api/spiritual_help", handle_api_spiritual_help),

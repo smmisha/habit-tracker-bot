@@ -166,6 +166,9 @@ async def cmd_app_connect(message: Message, state: FSMContext):
         f"<code>{html.escape(base_url)}</code>\n\n"
         "<b>3. URL для iOS «Команды → Автоматизация»:</b>\n"
         "<code>purepath://intercept</code>\n\n"
+        "<b>4. Резерв без подписи (Safari / экран «Домой»):</b>\n"
+        f"{html.escape(base_url)}/webapp/index.html#token={token}\n"
+        "<i>Открой ссылку в Safari → «Поделиться» → «На экран Домой». Если приложение PurePath перестанет открываться, резерв работает с той же базой данных.</i>\n\n"
         "⚠️ Никому не пересылай этот токен — по нему открывается твой личный профиль.",
     )
 
